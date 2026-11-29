@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import CoreData
 import Nuke
 import IDeviceSwift
 import OSLog
@@ -19,6 +20,7 @@ struct FeatherApp: App {
 	
 	@StateObject var downloadManager = DownloadManager.shared
 	@StateObject var oneTapInstaller = OneTapInstaller.shared
+	@StateObject var appUpdateAlert = AppUpdateAlert.shared
 	let storage = Storage.shared
 	
 	// Same key as Bundle.appLanguageOverride (Profile > Language). Read here so the
@@ -59,6 +61,12 @@ struct FeatherApp: App {
 			.environment(\.locale, _locale)
 			.environment(\.layoutDirection, _layoutDirection)
 			.background(AppTheme.background.ignoresSafeArea())
+			// AppMaster: "update available" alert for the apps signed in this store
+			.background {
+				Color.clear.fullScreenCover(item: $appUpdateAlert.pending) { item in
+					AppUpdateSheet(item: item, center: appUpdateAlert)
+				}
+			}
 			.animation(.smooth, value: downloadManager.manualDownloads.description)
 			// one-tap install: status capsule + the install sheet that opens the iOS prompt
 			.overlay(alignment: .bottom) {
@@ -88,12 +96,17 @@ struct FeatherApp: App {
 				// otherwise it can still be enabled later from Profile > Notifications
 				Task { await AppNotificationCenter.shared.requestAuthorizationIfNeeded() }
 				Task { await AutoCertificateImporter.run() }
+				Task {
+					try? await Task.sleep(nanoseconds: 2_500_000_000)
+					AppUpdateAlert.shared.check()
+				}
 				ServerCertUpdater.refreshIfNeeded()
 				await AppNotificationCenter.shared.refresh()
 			}
 			.onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
 				Task { await AppNotificationCenter.shared.refresh() }
 				ServerCertUpdater.refreshIfNeeded()
+				AppUpdateAlert.shared.check()
 			}
 			// dear god help me
 			.onAppear {
@@ -197,6 +210,403 @@ struct FeatherApp: App {
 				return
 			}
 		}
+	}
+}
+
+// MARK: - AppMaster: "update available" alert
+//
+// When the store opens (or comes back to the foreground) every app that was signed here is
+// compared with the store feed. If the store now carries a newer VERSION of the same bundle id,
+// an "Update available" sheet is shown. "Update now" runs the normal one-tap flow
+// (download -> sign with the stored certificate -> install prompt).
+// The dashboard controls it through the app_settings row "update_alert"
+// (enabled / force / allow_ignore / snooze_hours); no row = enabled with defaults.
+
+struct PendingAppUpdate: Identifiable, Equatable {
+	let id: String            // bundle id as written in the store feed
+	let installedId: String   // identifier of the signed copy in the Library
+	let name: String
+	let installed: String
+	let latest: String
+	let notes: String
+	let iconURL: URL?
+	let force: Bool
+	let allowIgnore: Bool
+	let snoozeHours: Double
+}
+
+final class AppUpdateAlert: ObservableObject {
+	static let shared = AppUpdateAlert()
+
+	@Published var pending: PendingAppUpdate?
+
+	private struct LocalApp {
+		let identifier: String
+		let name: String
+		let version: String
+		let latestDate: Date
+	}
+
+	private static let feedURL = URL(string: "https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/app-catalog-feed")!
+	private static let settingsURL = URL(string: "https://seemtaruyoixqdfdqwfv.supabase.co/rest/v1/app_settings?key=eq.update_alert&select=value")!
+	private static let anonKey = "sb_publishable_9_H2pUoJ1HTBhYnBR2bsRA_fR0L66s3"
+
+	private var _checking = false
+	private var _lastCheck = Date.distantPast
+	private let _defaults = UserDefaults.standard
+
+	// MARK: Check (call on the main thread)
+
+	func check(force: Bool = false) {
+		guard !_checking, pending == nil else { return }
+		if !force, Date().timeIntervalSince(_lastCheck) < 300 { return }
+
+		let local = _localApps()
+		guard !local.isEmpty else { return }
+		_checking = true
+		_lastCheck = Date()
+
+		Task {
+			let result = await _compute(local)
+			await MainActor.run {
+				self._checking = false
+				if self.pending == nil, let result { self.pending = result }
+			}
+		}
+	}
+
+	/// Every signed app in the Library, one entry per bundle id (the newest version wins).
+	private func _localApps() -> [String: LocalApp] {
+		let request: NSFetchRequest<Signed> = Signed.fetchRequest()
+		var result: [String: LocalApp] = [:]
+		for app in (try? Storage.shared.context.fetch(request)) ?? [] {
+			guard let id = app.identifier, !id.isEmpty, let version = app.version, !version.isEmpty else { continue }
+			let key = id.lowercased()
+			let date = app.date ?? Date.distantPast
+			if let old = result[key] {
+				let newestDate = max(old.latestDate, date)
+				if Self.isNewer(version, than: old.version) {
+					result[key] = LocalApp(identifier: id, name: app.name ?? id, version: version, latestDate: newestDate)
+				} else {
+					result[key] = LocalApp(identifier: old.identifier, name: old.name, version: old.version, latestDate: newestDate)
+				}
+			} else {
+				result[key] = LocalApp(identifier: id, name: app.name ?? id, version: version, latestDate: date)
+			}
+		}
+		return result
+	}
+
+	private func _compute(_ local: [String: LocalApp]) async -> PendingAppUpdate? {
+		let cfg = await Self._settings()
+		if let enabled = cfg["enabled"] as? Bool, !enabled { return nil }
+		let force = (cfg["force"] as? Bool) ?? false
+		let allowIgnore = (cfg["allow_ignore"] as? Bool) ?? true
+		let snooze = Self._number(cfg["snooze_hours"]) ?? 12
+
+		var request = URLRequest(url: Self.feedURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+		request.setValue("application/json", forHTTPHeaderField: "Accept")
+		guard
+			let response = try? await URLSession.shared.data(for: request),
+			let root = try? JSONSerialization.jsonObject(with: response.0) as? [String: Any],
+			let apps = root["apps"] as? [[String: Any]]
+		else { return nil }
+
+		let now = Date().timeIntervalSince1970
+		var found: [PendingAppUpdate] = []
+
+		for app in apps {
+			guard
+				let feedId = app["bundleIdentifier"] as? String,
+				let mine = local[feedId.lowercased()]
+			else { continue }
+
+			let versions = app["versions"] as? [[String: Any]]
+			let current = versions?.first
+			guard let latest = Self._string(current?["version"]) ?? Self._string(app["version"]), !latest.isEmpty else { continue }
+			guard Self.isNewer(latest, than: mine.version) else { continue }
+
+			let key = mine.identifier.lowercased()
+			if _defaults.string(forKey: "amu.ignored.\(key)") == latest { continue }
+			// already updated through the alert: a newer signed copy exists since the tap,
+			// even if the store's version text differs from the one inside the IPA
+			if
+				_defaults.string(forKey: "amu.updated.\(key)") == latest,
+				mine.latestDate.timeIntervalSince1970 > _defaults.double(forKey: "amu.updatedAt.\(key)")
+			{ continue }
+			if !force, _defaults.double(forKey: "amu.snooze.\(key)") > now { continue }
+
+			let notes = Self._string(current?["localizedDescription"])
+				?? Self._string(current?["versionDescription"])
+				?? Self._string(app["versionDescription"])
+				?? ""
+			found.append(PendingAppUpdate(
+				id: feedId,
+				installedId: mine.identifier,
+				name: Self._string(app["name"]) ?? mine.name,
+				installed: mine.version,
+				latest: latest,
+				notes: notes,
+				iconURL: (app["iconURL"] as? String).flatMap { URL(string: $0) },
+				force: force,
+				allowIgnore: allowIgnore,
+				snoozeHours: max(snooze, 0.1)
+			))
+		}
+		return found.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }.first
+	}
+
+	private static func _settings() async -> [String: Any] {
+		var request = URLRequest(url: settingsURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+		request.setValue(anonKey, forHTTPHeaderField: "apikey")
+		request.setValue("Bearer \(anonKey)", forHTTPHeaderField: "Authorization")
+		guard
+			let response = try? await URLSession.shared.data(for: request),
+			let rows = try? JSONSerialization.jsonObject(with: response.0) as? [[String: Any]],
+			let value = rows.first?["value"]
+		else { return [:] }
+		// saved by the dashboard as JSON text (works for text and jsonb columns)
+		if let text = value as? String, let data = text.data(using: .utf8),
+		   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+			return object
+		}
+		return (value as? [String: Any]) ?? [:]
+	}
+
+	// MARK: Actions
+
+	func update(_ item: PendingAppUpdate) {
+		let key = item.installedId.lowercased()
+		_defaults.set(item.latest, forKey: "amu.updated.\(key)")
+		_defaults.set(Date().timeIntervalSince1970, forKey: "amu.updatedAt.\(key)")
+		_defaults.set(Date().timeIntervalSince1970 + 600, forKey: "amu.snooze.\(key)")
+		pending = nil
+		AppUpdateRequest.run(bundle: item.id)
+	}
+
+	func later(_ item: PendingAppUpdate) {
+		let key = item.installedId.lowercased()
+		_defaults.set(Date().timeIntervalSince1970 + item.snoozeHours * 3600, forKey: "amu.snooze.\(key)")
+		_dismissed()
+	}
+
+	func ignore(_ item: PendingAppUpdate) {
+		_defaults.set(item.latest, forKey: "amu.ignored.\(item.installedId.lowercased())")
+		_dismissed()
+	}
+
+	private func _dismissed() {
+		pending = nil
+		// another app may be waiting
+		DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self.check(force: true) }
+	}
+
+	// MARK: Helpers
+
+	private static func _string(_ value: Any?) -> String? {
+		if let text = value as? String { return text }
+		if let number = value as? NSNumber { return number.stringValue }
+		return nil
+	}
+
+	private static func _number(_ value: Any?) -> Double? {
+		if let number = value as? NSNumber { return number.doubleValue }
+		if let text = value as? String { return Double(text) }
+		return nil
+	}
+
+	private static func _parts(_ version: String) -> [Int] {
+		version.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+	}
+
+	/// true when `a` is a newer version than `b` (numeric, so 1.10 > 1.9)
+	static func isNewer(_ a: String, than b: String) -> Bool {
+		let x = a.trimmingCharacters(in: .whitespacesAndNewlines)
+		let y = b.trimmingCharacters(in: .whitespacesAndNewlines)
+		if x.isEmpty { return false }
+		let pa = _parts(x), pb = _parts(y)
+		if pa.isEmpty || pb.isEmpty { return x != y }
+		for i in 0..<max(pa.count, pb.count) {
+			let m = i < pa.count ? pa[i] : 0
+			let n = i < pb.count ? pb[i] : 0
+			if m != n { return m > n }
+		}
+		return false
+	}
+}
+
+/// Rounded top corners only (works on every iOS version the store supports).
+struct TopRoundedShape: Shape {
+	var radius: CGFloat
+	func path(in rect: CGRect) -> Path {
+		Path(UIBezierPath(
+			roundedRect: rect,
+			byRoundingCorners: [.topLeft, .topRight],
+			cornerRadii: CGSize(width: radius, height: radius)
+		).cgPath)
+	}
+}
+
+struct AppUpdateSheet: View {
+	let item: PendingAppUpdate
+	@ObservedObject var center: AppUpdateAlert
+
+	private let lavender = Color(red: 0.70, green: 0.62, blue: 0.86)
+	private let ink = Color(white: 0.10)
+
+	var body: some View {
+		VStack(spacing: 0) {
+			ScrollView {
+				VStack(alignment: .leading, spacing: 22) {
+					if !item.force {
+						Button { center.later(item) } label: {
+							Text(String.localized("Close"))
+								.font(.system(size: 17, weight: .medium))
+								.foregroundColor(.white)
+								.padding(.horizontal, 20)
+								.frame(height: 44)
+								.background(Color(white: 0.2), in: Capsule())
+						}
+					}
+
+					Text(String.localized("Update Available"))
+						.font(.system(size: 36, weight: .bold))
+						.foregroundColor(.white)
+
+					HStack(spacing: 16) {
+						AsyncImage(url: item.iconURL) { image in
+							image.resizable().scaledToFill()
+						} placeholder: {
+							Color(white: 0.2)
+						}
+						.frame(width: 66, height: 66)
+						.clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+
+						VStack(alignment: .leading, spacing: 4) {
+							Text("\(item.name) \(item.latest)")
+								.font(.system(size: 22, weight: .semibold))
+								.foregroundColor(.white)
+							HStack(spacing: 8) {
+								Text(item.latest).foregroundColor(lavender)
+								Text("→").foregroundColor(Color(white: 0.6))
+								Text(item.installed).foregroundColor(Color(white: 0.6))
+							}
+							.font(.system(size: 20))
+							.environment(\.layoutDirection, .leftToRight)
+						}
+					}
+
+					Text(String.localized("What's new"))
+						.font(.system(size: 21, weight: .bold))
+						.foregroundColor(.white)
+
+					Text(item.notes.isEmpty ? String.localized("Performance and stability improvements.") : item.notes)
+						.font(.system(size: 18))
+						.foregroundColor(Color(white: 0.62))
+				}
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.padding(.horizontal, 24)
+				.padding(.top, 16)
+				.padding(.bottom, 20)
+			}
+
+			VStack(spacing: 14) {
+				Text(String.localized("The store will update the app automatically. Your data stays."))
+					.font(.system(size: 14))
+					.foregroundColor(Color(white: 0.62))
+					.frame(maxWidth: .infinity, alignment: .leading)
+
+				Button { center.update(item) } label: {
+					Text(String.localized("Update now"))
+						.font(.system(size: 19, weight: .medium))
+						.foregroundColor(ink)
+						.frame(maxWidth: .infinity)
+						.frame(height: 58)
+						.background(lavender, in: Capsule())
+				}
+
+				if !item.force {
+					HStack(spacing: 14) {
+						if item.allowIgnore {
+							Button { center.ignore(item) } label: {
+								Text(String.localized("Skip this version"))
+									.font(.system(size: 19, weight: .medium))
+									.foregroundColor(Color(red: 1, green: 0.32, blue: 0.30))
+									.multilineTextAlignment(.center)
+									.frame(maxWidth: .infinity)
+									.frame(height: 66)
+									.background(ink, in: Capsule())
+							}
+						}
+						Button { center.later(item) } label: {
+							Text(String.localized("Remind me later"))
+								.font(.system(size: 19, weight: .medium))
+								.foregroundColor(lavender)
+								.multilineTextAlignment(.center)
+								.frame(maxWidth: .infinity)
+								.frame(height: 66)
+								.background(ink, in: Capsule())
+						}
+					}
+				}
+			}
+			.padding(.horizontal, 24)
+			.padding(.top, 20)
+			.padding(.bottom, 16)
+			.background(
+				TopRoundedShape(radius: 26)
+					.fill(Color(white: 0.16))
+					.ignoresSafeArea(edges: .bottom)
+			)
+		}
+		.background(Color(white: 0.11).ignoresSafeArea())
+		.preferredColorScheme(.dark)
+		.interactiveDismissDisabled(item.force)
+	}
+}
+
+/// Starts the normal one-tap flow for an app of the store feed (download -> sign -> install prompt).
+/// The IPA address is always read from the store's own feed.
+enum AppUpdateRequest {
+	private static let feedURL = URL(string: "https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/app-catalog-feed")!
+
+	static func run(bundle: String) {
+		let request = URLRequest(url: feedURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+		URLSession.shared.dataTask(with: request) { data, _, _ in
+			guard
+				let data,
+				let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+				let apps = root["apps"] as? [[String: Any]],
+				let app = apps.first(where: {
+					($0["bundleIdentifier"] as? String)?.caseInsensitiveCompare(bundle) == .orderedSame
+				})
+			else {
+				DispatchQueue.main.async { OneTapInstaller.shared.fail(.localized("Couldn't find this app in the store.")) }
+				return
+			}
+
+			let latest = (app["versions"] as? [[String: Any]])?.first
+			let link = (latest?["downloadURL"] as? String) ?? (app["downloadURL"] as? String)
+			guard
+				let link,
+				link.lowercased().hasPrefix("https://"),
+				let ipaURL = URL(string: link)
+			else {
+				DispatchQueue.main.async { OneTapInstaller.shared.fail(.localized("Couldn't find this app in the store.")) }
+				return
+			}
+
+			let name = (app["name"] as? String) ?? bundle
+			DispatchQueue.main.async {
+				let autoInstall = OneTapInstaller.shared.begin(name: name)
+				_ = DownloadManager.shared.startDownload(
+					from: ipaURL,
+					id: "update.\(bundle).\(ipaURL.absoluteString)",
+					sourceProvenance: nil,
+					autoInstall: autoInstall
+				)
+			}
+		}.resume()
 	}
 }
 
