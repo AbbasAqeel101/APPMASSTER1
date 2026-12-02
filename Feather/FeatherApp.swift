@@ -632,8 +632,16 @@ enum AppUpdateRequest {
 					from: ipaURL,
 					id: "update.\(bundle).\(ipaURL.absoluteString)",
 					sourceProvenance: nil,
-					autoInstall: autoInstall
+					autoInstall: autoInstall,
+					displayName: name
 				)
+				if autoInstall {
+					OneTapInstaller.shared.presentEarlyPrompt(
+						name: name,
+						identifier: bundle,
+						version: latest?["version"] as? String ?? app["version"] as? String
+					)
+				}
 			}
 		}.resume()
 	}

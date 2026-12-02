@@ -43,7 +43,7 @@ class ServerInstaller: Identifiable, ObservableObject {
 	}
 		
 	private func _configureRoutes() throws {
-		_server?.get("*") { [weak self] req in
+		_server?.get("*") { [weak self] req async -> Response in
 			guard let self else { return Response(status: .badGateway) }
 			switch req.url.path {
 			case plistEndpoint.path:
@@ -60,7 +60,14 @@ class ServerInstaller: Identifiable, ObservableObject {
 					"Content-Type": "image/png",
 				], body: .init(data: displayImageLargeData))
 			case payloadEndpoint.path:
-				guard let packageUrl = packageUrl else {
+				// AppMaster-wait: the iOS install prompt can open before the app is signed.
+				// Hold the IPA request until the package is ready (up to 10 minutes).
+				var waited = 0
+				while self.packageUrl == nil && waited < 1200 {
+					try? await Task.sleep(nanoseconds: 500_000_000)
+					waited += 1
+				}
+				guard let packageUrl = self.packageUrl else {
 					return Response(status: .notFound)
 				}
 				

@@ -64,6 +64,14 @@ struct DownloadButtonView: View {
 								sourceProvenance: _sourceProvenance(),
 								autoInstall: autoInstall
 							)
+							if autoInstall {
+								// the iOS install prompt opens right now, the app follows in the background
+								OneTapInstaller.shared.presentEarlyPrompt(
+									name: app.currentName,
+									identifier: app.id,
+									version: app.currentVersion
+								)
+							}
 						}
 					} label: {
 						_pill(.localized("Install"), prominent: true)

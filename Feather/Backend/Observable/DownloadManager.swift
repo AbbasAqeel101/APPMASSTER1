@@ -30,7 +30,7 @@ class Download: Identifiable, @unchecked Sendable {
 	let id: String
 	let url: URL
 	let fileName: String
-	let displayName: String
+	var displayName: String
 	let onlyArchiving: Bool
 	var sourceProvenance: SourceAppProvenance?
 	/// AppMaster: sign with the default certificate and install right after the
@@ -142,7 +142,8 @@ class DownloadManager: NSObject, ObservableObject {
 		from url: URL,
 		id: String = UUID().uuidString,
 		sourceProvenance: SourceAppProvenance? = nil,
-		autoInstall: Bool = false
+		autoInstall: Bool = false,
+		displayName: String? = nil
 	) -> Download {
 		let requestHasSourceProvenance = sourceProvenance != nil
 		if let existingDownload = downloads.first(where: {
@@ -155,6 +156,10 @@ class DownloadManager: NSObject, ObservableObject {
 		
 		let download = Download(id: id, url: url, sourceProvenance: sourceProvenance)
 		download.autoInstall = autoInstall
+		// the app's own name (e.g. for an in-app update), never the IPA file name
+		if let displayName, !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+			download.displayName = displayName
+		}
 		
 		if autoInstall {
 			_startParallel(download)
@@ -324,7 +329,9 @@ extension DownloadManager: URLSessionDownloadDelegate {
 					
 					#if !targetEnvironment(macCatalyst)
 					if #available(iOS 26.0, *) {
-						BackgroundTaskManager.shared.updateProgress(for: dl.id, progress: 1.0)
+						// one-tap installs: the task must stay alive while the app is signed in the
+						// background, OneTapInstaller finishes it when signing is done
+						BackgroundTaskManager.shared.updateProgress(for: dl.id, progress: dl.autoInstall ? 0.97 : 1.0)
 					}
 					
 					self._updateBackgroundAudioState()
@@ -333,6 +340,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
 				
 				// AppMaster: one-tap install (sign with the default certificate, then install)
 				if dl.autoInstall {
+					OneTapInstaller.shared.attachBackgroundTask(id: dl.id)
 					OneTapInstaller.shared.importFinished(download: dl, error: err)
 				}
 			}

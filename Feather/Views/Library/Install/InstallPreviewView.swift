@@ -71,6 +71,7 @@ struct InstallPreviewView: View {
 				}
 				
 				if case .installing = newStatus {
+					OneTapInstaller.shared.installTransferFinished()
 					if progressTask == nil {
 						progressTask = startInstallProgressPolling(
 							bundleID: app.identifier!,
@@ -81,6 +82,7 @@ struct InstallPreviewView: View {
 				
 				switch newStatus {
 				case .completed, .broken(_):
+					OneTapInstaller.shared.installTransferFinished()
 					progressTask?.cancel()
 					progressTask = nil
 					#if !targetEnvironment(macCatalyst)
@@ -100,6 +102,7 @@ struct InstallPreviewView: View {
 		#endif
 		
 		.onDisappear {
+			OneTapInstaller.shared.earlySheetClosed()
 			progressTask?.cancel()
 			progressTask = nil
 			
@@ -135,7 +138,39 @@ struct InstallPreviewView: View {
 		.animation(.easeInOut(duration: 0.3), value: viewModel.isCompleted)
 	}
 	
+	/// AppMaster: the sheet was opened before the app is signed (PendingApp). The iOS prompt opens
+	/// now; the local server holds the IPA request until the signed app is packaged below.
+	private func _installEarly() {
+		viewModel.status = .ready
+
+		Task.detached {
+			guard let signed = await OneTapInstaller.shared.waitForEarlySigned() else {
+				await MainActor.run { dismiss() }
+				return
+			}
+
+			do {
+				let handler = await ArchiveHandler(app: signed, viewModel: viewModel)
+				try await handler.move()
+				let packageUrl = try await handler.archive()
+				await MainActor.run {
+					// the waiting IPA request is answered now
+					installer.packageUrl = packageUrl
+				}
+			} catch {
+				await MainActor.run {
+					OneTapInstaller.shared.fail(String(describing: error))
+					dismiss()
+				}
+			}
+		}
+	}
+
 	private func _install() {
+		if app is PendingApp {
+			_installEarly()
+			return
+		}
 		guard isSharing || app.identifier != Bundle.main.bundleIdentifier! || _installationMethod == 1 else {
 			UIAlertController.showAlertWithOk(
 				title: .localized("Install"),

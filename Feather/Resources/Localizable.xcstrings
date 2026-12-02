@@ -20072,6 +20072,40 @@
         }
       }
     },
+    "the update": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التحديث"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the update"
+          }
+        }
+      }
+    },
+    "Ready to install. Tap to install.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جاهز للتثبيت. اضغط لتثبيته."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready to install. Tap to install."
+          }
+        }
+      }
+    },
     "Ready to install %@": {
       "extractionState": "manual",
       "localizations": {

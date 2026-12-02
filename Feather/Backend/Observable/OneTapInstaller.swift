@@ -16,6 +16,7 @@
 import SwiftUI
 import CoreData
 import UIKit
+import UserNotifications
 import NimbleViews
 
 final class OneTapInstaller: ObservableObject {
@@ -104,11 +105,15 @@ final class OneTapInstaller: ObservableObject {
 	func reset() {
 		_customizeMode = false
 		_customization = nil
+		_endEarlyPrompt(failed: true)
+		_finishBackgroundTask(success: false)
 		_set(.idle)
 	}
 
 	func fail(_ message: String) {
 		_customization = nil
+		_endEarlyPrompt(failed: true)
+		_finishBackgroundTask(success: false)
 		_stopBackgroundKeepAlive()
 		_set(.failed(message), hideAfter: 6)
 	}
@@ -283,6 +288,16 @@ final class OneTapInstaller: ObservableObject {
 				return
 			}
 
+			if self.earlyActive {
+				// the install prompt is already open: give the sheet the signed app; the background
+				// task / keep-alive stay on until the IPA reached iOS (installTransferFinished)
+				DispatchQueue.main.async {
+					self._earlySigned = signed
+					self._set(.ready(signed.name ?? name), hideAfter: 5)
+				}
+				return
+			}
+			self._finishBackgroundTask(success: true)
 			self._stopBackgroundKeepAlive()
 			self._set(.ready(signed.name ?? name), hideAfter: 5)
 			// the install sheet starts the local server and opens the iOS install prompt
@@ -290,6 +305,100 @@ final class OneTapInstaller: ObservableObject {
 		}
 	}
 
+
+
+	// MARK: Early install prompt (AppMaster)
+
+	/// true while the install sheet was opened BEFORE the app is signed (see presentEarlyPrompt)
+	private(set) var earlyActive = false
+	private var _earlySigned: Signed?
+	private var _earlyFailed = false
+
+	/// Opens the iOS "wants to install" prompt right away. The local install server holds the
+	/// IPA request until download + signing are done, so the person can accept the prompt and
+	/// leave the store; iOS then installs the app by itself.
+	func presentEarlyPrompt(name: String, identifier: String?, version: String?) {
+		let defaults = UserDefaults.standard
+		guard defaults.object(forKey: "AppMaster.earlyPrompt") as? Bool ?? true else { return }
+		// only the default way of installing (iOS prompt through the local server)
+		guard defaults.integer(forKey: "Feather.installationMethod") == 0,
+			  defaults.integer(forKey: "Feather.serverMethod") == 0 else { return }
+		guard let identifier, !identifier.isEmpty, let version, !version.isEmpty else { return }
+		guard installApp == nil, !earlyActive, _canSign else { return }
+
+		_earlySigned = nil
+		_earlyFailed = false
+		earlyActive = true
+		installApp = AnyApp(base: PendingApp(name: name, version: version, identifier: identifier))
+	}
+
+	/// Waits (up to 10 minutes) until the app is signed. nil = failed / cancelled.
+	@MainActor
+	func waitForEarlySigned() async -> Signed? {
+		for _ in 0..<1200 {
+			if let signed = _earlySigned { return signed }
+			if _earlyFailed || !earlyActive { return nil }
+			try? await Task.sleep(nanoseconds: 500_000_000)
+		}
+		return nil
+	}
+
+	func earlySheetClosed() {
+		guard earlyActive else { return }
+		earlyActive = false
+	}
+
+	/// The IPA reached iOS (or the install ended): the app may be suspended from now on.
+	func installTransferFinished() {
+		_finishBackgroundTask(success: true)
+		_stopBackgroundKeepAlive()
+	}
+
+	private func _endEarlyPrompt(failed: Bool) {
+		guard earlyActive else { return }
+		earlyActive = false
+		_earlyFailed = failed
+		DispatchQueue.main.async { [weak self] in self?.installApp = nil }
+	}
+
+	// MARK: Background task (iOS 26 "continued processing")
+
+	private var _backgroundTaskId: String?
+
+	/// Called when the IPA is imported: from here until signing is done the system task that keeps
+	/// the store running in the background must NOT be finished (it used to end at "100%" and the
+	/// store was suspended before it could sign the app).
+	func attachBackgroundTask(id: String) {
+		_backgroundTaskId = id
+	}
+
+	private func _finishBackgroundTask(success: Bool) {
+		#if !targetEnvironment(macCatalyst)
+		guard let id = _backgroundTaskId else { return }
+		_backgroundTaskId = nil
+		DispatchQueue.main.async {
+			if #available(iOS 26.0, *) {
+				BackgroundTaskManager.shared.stopTask(for: id, success: success)
+			}
+		}
+		#endif
+	}
+
+	/// The install prompt can only open while the store is on screen, so when signing finished
+	/// in the background a notification tells the person the app is ready; tapping it opens the
+	/// store and the prompt appears right away.
+	private func _notifyReadyToInstall(_ name: String) {
+		let content = UNMutableNotificationContent()
+		content.title = name.isEmpty ? "AppMaster" : name
+		content.body = String.localized("Ready to install. Tap to install.")
+		content.sound = .default
+		let request = UNNotificationRequest(
+			identifier: "appmaster.readyToInstall",
+			content: content,
+			trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+		)
+		UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+	}
 
 	/// The iOS install prompt (itms-services) only opens while the store is in the foreground.
 	/// If signing finished while the person was away, wait until the store is active again.
@@ -312,6 +421,7 @@ final class OneTapInstaller: ObservableObject {
 				DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: show)
 			} else {
 				self._set(.ready(signed.name ?? ""), hideAfter: nil)
+				self._notifyReadyToInstall(signed.name ?? "")
 				if let observer = self._activeObserver { NotificationCenter.default.removeObserver(observer) }
 				self._activeObserver = NotificationCenter.default.addObserver(
 					forName: UIApplication.didBecomeActiveNotification,
