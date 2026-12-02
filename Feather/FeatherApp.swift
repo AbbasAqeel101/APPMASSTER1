@@ -120,6 +120,24 @@ struct FeatherApp: App {
 	}
 	
 	private func _handleURL(_ url: URL) {
+		/// appmaster://update/<bundle id>
+		/// Sent by the AMUpdate tweak inside an app when the person taps "Update now": the store
+		/// downloads the newest IPA from its own feed, signs it with THIS person's certificate and
+		/// opens the iOS install prompt, so the app is updated in place.
+		if url.scheme?.lowercased() == "appmaster" {
+			guard url.host?.lowercased() == "update" else { return }
+			let bundle = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
+			guard !bundle.isEmpty, bundle != "/", bundle != "update" else { return }
+
+			// a double tap or a repeated callback must not start the same download twice
+			let requestKey = "amu.lastRequest.\(bundle.lowercased())"
+			let now = Date().timeIntervalSince1970
+			if now - UserDefaults.standard.double(forKey: requestKey) < 30 { return }
+			UserDefaults.standard.set(now, forKey: requestKey)
+			AppUpdateRequest.run(bundle: bundle)
+			return
+		}
+
 		if url.scheme == "feather" {
 			/// feather://import-certificate?p12=<base64>&mobileprovision=<base64>&password=<base64>
 			if url.host == "import-certificate" {
@@ -257,7 +275,12 @@ final class AppUpdateAlert: ObservableObject {
 
 	// MARK: Check (call on the main thread)
 
+	/// The "update available" window now lives INSIDE each app (AMUpdate.dylib, injected when the
+	/// app is signed), so the store itself no longer shows it.
+	static let isEnabledInStore = false
+
 	func check(force: Bool = false) {
+		guard Self.isEnabledInStore else { return }
 		guard !_checking, pending == nil else { return }
 		if !force, Date().timeIntervalSince(_lastCheck) < 300 { return }
 

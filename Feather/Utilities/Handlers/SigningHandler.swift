@@ -92,11 +92,18 @@ final class SigningHandler: NSObject {
 			try await _locateMachosAndChangeToSDK26(for: movedAppPath)
 		}
 		
+		// AppMaster: every app gets the in-app updater (AMUpdate.dylib) so the "update available"
+		// window shows inside the app itself
+		var injectOptions = _options
+		if let updater = _prepareUpdaterTweak(for: movedAppPath) {
+			injectOptions.injectionFiles.append(updater)
+		}
+		
 		if _options.experiment_replaceSubstrateWithEllekit {
-			try await _inject(for: movedAppPath, with: _options)
+			try await _inject(for: movedAppPath, with: injectOptions)
 		} else {
-			if !_options.injectionFiles.isEmpty {
-				try await _inject(for: movedAppPath, with: _options)
+			if !injectOptions.injectionFiles.isEmpty {
+				try await _inject(for: movedAppPath, with: injectOptions)
 			}
 		}
 		
@@ -400,6 +407,27 @@ extension SigningHandler {
 		
 		for url in filesToRemove {
 			try _fileManager.removeFileIfNeeded(at: url)
+		}
+	}
+	
+	/// Copies the bundled AMUpdate.dylib to a temporary file (so nothing touches the store's own
+	/// bundle) and returns it. Returns nil when it is not bundled, when the app already contains it
+	/// (a pre-signed build) or when the person turned it off.
+	private func _prepareUpdaterTweak(for app: URL) -> URL? {
+		guard !UserDefaults.standard.bool(forKey: "AppMaster.disableUpdaterTweak") else { return nil }
+		guard let source = Bundle.main.url(forResource: "AMUpdate", withExtension: "dylib") else { return nil }
+		guard _enumerateFiles(at: app, where: { $0.hasSuffix("AMUpdate.dylib") }).isEmpty else { return nil }
+		
+		let folder = _uniqueWorkDir.appendingPathComponent("AMUpdateTweak", isDirectory: true)
+		let destination = folder.appendingPathComponent("AMUpdate.dylib")
+		do {
+			try _fileManager.createDirectoryIfNeeded(at: folder)
+			try? _fileManager.removeItem(at: destination)
+			try _fileManager.copyItem(at: source, to: destination)
+			return destination
+		} catch {
+			Logger.misc.error("[\(self._uuid)] Could not prepare AMUpdate.dylib: \(error.localizedDescription)")
+			return nil
 		}
 	}
 	

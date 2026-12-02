@@ -1,0 +1,602 @@
+//
+//  AMUpdate.m
+//  AppMaster
+//
+//  In-app "update available" tweak. It is injected into every app that is signed by
+//  the AppMaster store, so the alert shows INSIDE the app when it is opened (and every
+//  few minutes while the app stays open).
+//
+//  Flow (v35 - every subscriber signs with his OWN certificate, no server involved):
+//    app opens -> read the store feed -> newer version of this bundle id? -> show the sheet
+//    tap "Update now" -> appmaster://update/<bundle id> -> the store downloads the new IPA,
+//    signs it with the subscriber's own certificate and opens the iOS install prompt;
+//    same bundle id + same certificate = the app is updated in place.
+//
+//  The dashboard settings (app_settings row "update_alert": enabled / force /
+//  allow_ignore / snooze_hours) are the same ones the store used before.
+//
+
+#import <UIKit/UIKit.h>
+#import <Foundation/Foundation.h>
+
+#define AMU_FEED     @"https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/app-catalog-feed"
+#define AMU_SCHEME   @"appmaster"
+#define AMU_SETTINGS @"https://seemtaruyoixqdfdqwfv.supabase.co/rest/v1/app_settings?key=eq.update_alert&select=value"
+#define AMU_ANON     @"sb_publishable_9_H2pUoJ1HTBhYnBR2bsRA_fR0L66s3"
+
+#pragma mark - Helpers
+
+static BOOL AMUArabic(void) {
+	NSString *lang = [NSLocale preferredLanguages].firstObject;
+	return [lang hasPrefix:@"ar"];
+}
+
+static NSString *AMUT(NSString *ar, NSString *en) {
+	return AMUArabic() ? ar : en;
+}
+
+static NSString *AMUString(id value) {
+	if ([value isKindOfClass:[NSString class]]) return value;
+	if ([value isKindOfClass:[NSNumber class]]) return [(NSNumber *)value stringValue];
+	return @"";
+}
+
+static BOOL AMUBool(id value, BOOL fallback) {
+	if ([value isKindOfClass:[NSNumber class]]) return [(NSNumber *)value boolValue];
+	if ([value isKindOfClass:[NSString class]]) {
+		NSString *s = [(NSString *)value lowercaseString];
+		if ([s isEqualToString:@"true"] || [s isEqualToString:@"1"]) return YES;
+		if ([s isEqualToString:@"false"] || [s isEqualToString:@"0"]) return NO;
+	}
+	return fallback;
+}
+
+static double AMUNumber(id value, double fallback) {
+	if ([value isKindOfClass:[NSNumber class]]) return [(NSNumber *)value doubleValue];
+	if ([value isKindOfClass:[NSString class]] && [(NSString *)value length]) return [(NSString *)value doubleValue];
+	return fallback;
+}
+
+static NSArray<NSNumber *> *AMUParts(NSString *version) {
+	NSMutableArray<NSNumber *> *parts = [NSMutableArray array];
+	NSCharacterSet *digits = [NSCharacterSet decimalDigitCharacterSet];
+	NSScanner *scanner = [NSScanner scannerWithString:version];
+	scanner.charactersToBeSkipped = [digits invertedSet];
+	NSInteger value = 0;
+	while (!scanner.isAtEnd) {
+		if ([scanner scanInteger:&value]) [parts addObject:@(value)];
+		else break;
+	}
+	return parts;
+}
+
+/// YES when `a` is a newer version than `b` (numeric, so 1.10 > 1.9)
+static BOOL AMUIsNewer(NSString *a, NSString *b) {
+	a = [a stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	b = [b stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	if (!a.length) return NO;
+	NSArray<NSNumber *> *pa = AMUParts(a);
+	NSArray<NSNumber *> *pb = AMUParts(b);
+	if (!pa.count || !pb.count) return ![a isEqualToString:b];
+	NSUInteger count = MAX(pa.count, pb.count);
+	for (NSUInteger i = 0; i < count; i++) {
+		NSInteger m = i < pa.count ? pa[i].integerValue : 0;
+		NSInteger n = i < pb.count ? pb[i].integerValue : 0;
+		if (m != n) return m > n;
+	}
+	return NO;
+}
+
+static NSString *AMUCurrentVersion(void) {
+	NSDictionary *info = [NSBundle mainBundle].infoDictionary;
+	NSString *v = AMUString(info[@"CFBundleShortVersionString"]);
+	if (!v.length) v = AMUString(info[@"CFBundleVersion"]);
+	return v;
+}
+
+static NSString *AMUEncode(NSString *value) {
+	NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:
+		@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
+	return [value stringByAddingPercentEncodingWithAllowedCharacters:allowed] ?: value;
+}
+
+static void AMUGet(NSURL *url, NSDictionary<NSString *, NSString *> *headers, void (^done)(id json)) {
+	NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
+	                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+	                                                    timeoutInterval:15];
+	for (NSString *key in headers) [request setValue:headers[key] forHTTPHeaderField:key];
+
+	NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+	    completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+		id object = nil;
+		NSInteger code = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+		if (data && !error && code == 200) {
+			object = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+		}
+		dispatch_async(dispatch_get_main_queue(), ^{ done(object); });
+	}];
+	[task resume];
+}
+
+#pragma mark - The sheet
+
+static UIColor *AMUAccent(void) {
+	return [UIColor colorWithRed:0.45 green:0.38 blue:1.0 alpha:1.0];
+}
+
+static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foreground, CGFloat height, CGFloat fontSize) {
+	UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+	[button setTitle:title forState:UIControlStateNormal];
+	[button setTitleColor:foreground forState:UIControlStateNormal];
+	button.titleLabel.font = [UIFont systemFontOfSize:fontSize weight:UIFontWeightSemibold];
+	button.titleLabel.adjustsFontSizeToFitWidth = YES;
+	button.titleLabel.minimumScaleFactor = 0.7;
+	button.backgroundColor = background;
+	button.layer.cornerRadius = height / 2.0;
+	button.clipsToBounds = YES;
+	button.translatesAutoresizingMaskIntoConstraints = NO;
+	[button.heightAnchor constraintEqualToConstant:height].active = YES;
+	return button;
+}
+
+@interface AMUViewController : UIViewController
+@property (nonatomic, copy) NSString *appName;
+@property (nonatomic, copy) NSString *latestVersion;
+@property (nonatomic, copy) NSString *currentVersion;
+@property (nonatomic, copy) NSString *notes;
+@property (nonatomic, copy) NSString *iconURL;
+@property (nonatomic, copy) NSString *bundleId;
+@property (nonatomic, assign) BOOL force;
+@property (nonatomic, assign) BOOL allowIgnore;
+@property (nonatomic, copy) void (^onLater)(void);
+@property (nonatomic, copy) void (^onIgnore)(void);
+@property (nonatomic, copy) void (^onUpdateStarted)(void);
+@end
+
+@implementation AMUViewController {
+	UIButton *_updateButton;
+	UIButton *_laterButton;
+	UIButton *_ignoreButton;
+	UIStackView *_secondaryRow;
+	UIStackView *_installingBox;
+	UIImageView *_iconView;
+	BOOL _installing;
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+	return UIStatusBarStyleLightContent;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+
+	BOOL rtl = AMUArabic();
+	UISemanticContentAttribute semantic = rtl ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
+	NSTextAlignment align = rtl ? NSTextAlignmentRight : NSTextAlignmentLeft;
+
+	if (@available(iOS 13.0, *)) {
+		self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+	}
+	self.view.backgroundColor = [UIColor colorWithWhite:0.11 alpha:1.0];
+	self.view.semanticContentAttribute = semantic;
+	UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+
+	// close (top left, like the RyukSign sheet)
+	UIButton *close = AMUButton(AMUT(@"إغلاق", @"Close"), [UIColor colorWithWhite:1.0 alpha:0.14], [UIColor whiteColor], 34, 15);
+	close.contentEdgeInsets = UIEdgeInsetsMake(0, 18, 0, 18);
+	[close addTarget:self action:@selector(tapLater) forControlEvents:UIControlEventTouchUpInside];
+	close.hidden = self.force;
+	[self.view addSubview:close];
+
+	UILabel *title = [[UILabel alloc] init];
+	title.translatesAutoresizingMaskIntoConstraints = NO;
+	title.text = AMUT(@"يتوفر تحديث", @"Update Available");
+	title.font = [UIFont systemFontOfSize:30 weight:UIFontWeightBold];
+	title.textColor = [UIColor whiteColor];
+	title.textAlignment = align;
+	[self.view addSubview:title];
+
+	// app card
+	_iconView = [[UIImageView alloc] init];
+	_iconView.translatesAutoresizingMaskIntoConstraints = NO;
+	_iconView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
+	_iconView.layer.cornerRadius = 15;
+	_iconView.clipsToBounds = YES;
+	_iconView.contentMode = UIViewContentModeScaleAspectFill;
+	[_iconView.widthAnchor constraintEqualToConstant:64].active = YES;
+	[_iconView.heightAnchor constraintEqualToConstant:64].active = YES;
+
+	UILabel *name = [[UILabel alloc] init];
+	name.text = self.appName;
+	name.font = [UIFont systemFontOfSize:20 weight:UIFontWeightSemibold];
+	name.textColor = [UIColor whiteColor];
+	name.textAlignment = align;
+	name.numberOfLines = 2;
+
+	UILabel *versions = [[UILabel alloc] init];
+	versions.text = [NSString stringWithFormat:@"%@: %@\n%@: %@",
+	                 AMUT(@"الإصدار الجديد", @"New version"), self.latestVersion,
+	                 AMUT(@"الإصدار الحالي", @"Installed version"), self.currentVersion];
+	versions.font = [UIFont systemFontOfSize:14];
+	versions.textColor = [UIColor colorWithWhite:1.0 alpha:0.6];
+	versions.textAlignment = align;
+	versions.numberOfLines = 2;
+
+	UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[name, versions]];
+	texts.axis = UILayoutConstraintAxisVertical;
+	texts.spacing = 4;
+	texts.semanticContentAttribute = semantic;
+
+	UIStackView *card = [[UIStackView alloc] initWithArrangedSubviews:@[_iconView, texts]];
+	card.translatesAutoresizingMaskIntoConstraints = NO;
+	card.axis = UILayoutConstraintAxisHorizontal;
+	card.alignment = UIStackViewAlignmentCenter;
+	card.spacing = 14;
+	card.semanticContentAttribute = semantic;
+	[self.view addSubview:card];
+
+	UILabel *whatsNew = [[UILabel alloc] init];
+	whatsNew.translatesAutoresizingMaskIntoConstraints = NO;
+	whatsNew.text = AMUT(@"ما الجديد", @"What's new");
+	whatsNew.font = [UIFont systemFontOfSize:19 weight:UIFontWeightBold];
+	whatsNew.textColor = [UIColor whiteColor];
+	whatsNew.textAlignment = align;
+	[self.view addSubview:whatsNew];
+
+	UITextView *notes = [[UITextView alloc] init];
+	notes.translatesAutoresizingMaskIntoConstraints = NO;
+	notes.editable = NO;
+	notes.backgroundColor = [UIColor clearColor];
+	notes.textColor = [UIColor colorWithWhite:1.0 alpha:0.62];
+	notes.font = [UIFont systemFontOfSize:15];
+	notes.textAlignment = align;
+	notes.textContainerInset = UIEdgeInsetsZero;
+	notes.textContainer.lineFragmentPadding = 0;
+	notes.text = self.notes.length ? self.notes : AMUT(@"تحسينات وإصلاحات.", @"Improvements and bug fixes.");
+	[self.view addSubview:notes];
+
+	// buttons
+	_updateButton = AMUButton(AMUT(@"التحديث الآن", @"Update Now"), AMUAccent(), [UIColor whiteColor], 54, 18);
+	[_updateButton addTarget:self action:@selector(tapUpdate) forControlEvents:UIControlEventTouchUpInside];
+
+	_laterButton = AMUButton(AMUT(@"ذكّرني لاحقاً", @"Remind Me Later"), [UIColor colorWithWhite:1.0 alpha:0.14], [UIColor whiteColor], 46, 15);
+	[_laterButton addTarget:self action:@selector(tapLater) forControlEvents:UIControlEventTouchUpInside];
+
+	_ignoreButton = AMUButton(AMUT(@"تجاهل هذا الإصدار", @"Skip This Version"), [UIColor colorWithWhite:1.0 alpha:0.14], [UIColor colorWithRed:1.0 green:0.35 blue:0.35 alpha:1.0], 46, 15);
+	[_ignoreButton addTarget:self action:@selector(tapIgnore) forControlEvents:UIControlEventTouchUpInside];
+	_ignoreButton.hidden = !self.allowIgnore;
+
+	_secondaryRow = [[UIStackView alloc] initWithArrangedSubviews:@[_laterButton, _ignoreButton]];
+	_secondaryRow.axis = UILayoutConstraintAxisHorizontal;
+	_secondaryRow.distribution = UIStackViewDistributionFillEqually;
+	_secondaryRow.spacing = 10;
+	_secondaryRow.semanticContentAttribute = semantic;
+	_secondaryRow.hidden = self.force;
+
+	// shown while the iOS install prompt is open
+	UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+	spinner.color = [UIColor whiteColor];
+	[spinner startAnimating];
+	UILabel *installing = [[UILabel alloc] init];
+	installing.text = AMUT(@"جارٍ فتح المتجر…", @"Opening the store…");
+	installing.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
+	installing.textColor = [UIColor whiteColor];
+	installing.textAlignment = NSTextAlignmentCenter;
+	UILabel *hint = [[UILabel alloc] init];
+	hint.text = AMUT(@"سيجهّز المتجر التحديث بشهادتك ثم تظهر نافذة التثبيت. اضغط «تثبيت» وسيتحدّث التطبيق في مكانه.",
+	                 @"The store prepares the update with your certificate, then the install prompt appears. Tap Install and the app updates in place.");
+	hint.font = [UIFont systemFontOfSize:13];
+	hint.textColor = [UIColor colorWithWhite:1.0 alpha:0.5];
+	hint.textAlignment = NSTextAlignmentCenter;
+	hint.numberOfLines = 0;
+	_installingBox = [[UIStackView alloc] initWithArrangedSubviews:@[spinner, installing, hint]];
+	_installingBox.axis = UILayoutConstraintAxisVertical;
+	_installingBox.alignment = UIStackViewAlignmentCenter;
+	_installingBox.spacing = 10;
+	_installingBox.hidden = YES;
+
+	UIStackView *bottom = [[UIStackView alloc] initWithArrangedSubviews:@[_installingBox, _updateButton, _secondaryRow]];
+	bottom.translatesAutoresizingMaskIntoConstraints = NO;
+	bottom.axis = UILayoutConstraintAxisVertical;
+	bottom.spacing = 12;
+	[self.view addSubview:bottom];
+
+	[NSLayoutConstraint activateConstraints:@[
+		[close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
+		[close.leftAnchor constraintEqualToAnchor:safe.leftAnchor constant:16],
+
+		[title.topAnchor constraintEqualToAnchor:close.bottomAnchor constant:18],
+		[title.leftAnchor constraintEqualToAnchor:safe.leftAnchor constant:24],
+		[title.rightAnchor constraintEqualToAnchor:safe.rightAnchor constant:-24],
+
+		[card.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:24],
+		[card.leftAnchor constraintEqualToAnchor:safe.leftAnchor constant:24],
+		[card.rightAnchor constraintEqualToAnchor:safe.rightAnchor constant:-24],
+
+		[whatsNew.topAnchor constraintEqualToAnchor:card.bottomAnchor constant:26],
+		[whatsNew.leftAnchor constraintEqualToAnchor:safe.leftAnchor constant:24],
+		[whatsNew.rightAnchor constraintEqualToAnchor:safe.rightAnchor constant:-24],
+
+		[notes.topAnchor constraintEqualToAnchor:whatsNew.bottomAnchor constant:8],
+		[notes.leftAnchor constraintEqualToAnchor:safe.leftAnchor constant:24],
+		[notes.rightAnchor constraintEqualToAnchor:safe.rightAnchor constant:-24],
+		[notes.bottomAnchor constraintEqualToAnchor:bottom.topAnchor constant:-14],
+
+		[bottom.leftAnchor constraintEqualToAnchor:safe.leftAnchor constant:24],
+		[bottom.rightAnchor constraintEqualToAnchor:safe.rightAnchor constant:-24],
+		[bottom.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-16],
+	]];
+
+	[self loadIcon];
+}
+
+- (void)loadIcon {
+	if (!self.iconURL.length) return;
+	NSURL *url = [NSURL URLWithString:self.iconURL];
+	if (!url) return;
+	UIImageView *iconView = _iconView;
+	NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:url
+	    completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+		UIImage *image = data ? [UIImage imageWithData:data] : nil;
+		if (!image) return;
+		dispatch_async(dispatch_get_main_queue(), ^{ iconView.image = image; });
+	}];
+	[task resume];
+}
+
+- (void)setInstalling:(BOOL)installing {
+	_installing = installing;
+	_installingBox.hidden = !installing;
+	_updateButton.hidden = installing;
+	_secondaryRow.hidden = installing || self.force;
+}
+
+- (void)tapUpdate {
+	if (_installing) return;
+	[self setInstalling:YES];
+
+	// the store does the work with the subscriber's own certificate
+	NSString *link = [NSString stringWithFormat:@"%@://update/%@", AMU_SCHEME, AMUEncode(self.bundleId)];
+	NSURL *url = [NSURL URLWithString:link];
+
+	__weak AMUViewController *weakSelf = self;
+	[[UIApplication sharedApplication] openURL:url options:@{} completionHandler:^(BOOL success) {
+		AMUViewController *strongSelf = weakSelf;
+		if (!strongSelf) return;
+		if (success) {
+			if (strongSelf.onUpdateStarted) strongSelf.onUpdateStarted();
+		} else {
+			[strongSelf setInstalling:NO];
+			[strongSelf showStoreMissing];
+		}
+	}];
+}
+
+- (void)showStoreMissing {
+	UIAlertController *alert = [UIAlertController
+		alertControllerWithTitle:AMUT(@"تعذّر فتح المتجر", @"Couldn't open the store")
+		message:AMUT(@"افتح تطبيق AppMaster وحدّث هذا التطبيق من هناك.",
+		             @"Open the AppMaster app and update this app from there.")
+		preferredStyle:UIAlertControllerStyleAlert];
+	[alert addAction:[UIAlertAction actionWithTitle:AMUT(@"حسناً", @"OK") style:UIAlertActionStyleDefault handler:nil]];
+	[self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)tapLater {
+	if (self.force) return;
+	if (self.onLater) self.onLater();
+}
+
+- (void)tapIgnore {
+	if (self.force) return;
+	if (self.onIgnore) self.onIgnore();
+}
+
+@end
+
+#pragma mark - Controller
+
+@interface AMUController : NSObject
++ (instancetype)shared;
+- (void)start;
+@end
+
+@implementation AMUController {
+	UIWindow *_window;
+	BOOL _busy;
+	NSTimeInterval _lastCheck;
+}
+
++ (instancetype)shared {
+	static AMUController *instance;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ instance = [[AMUController alloc] init]; });
+	return instance;
+}
+
+- (void)start {
+	[[NSNotificationCenter defaultCenter] addObserver:self
+	                                         selector:@selector(appBecameActive)
+	                                             name:UIApplicationDidBecomeActiveNotification
+	                                           object:nil];
+	// periodic check while the app stays open (the dashboard may publish a new version at any time)
+	[NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer *timer) {
+		if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) [self check];
+	}];
+	// the dylib is loaded early; if the app is already active by now, check once
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+		if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) [self check];
+	});
+}
+
+- (void)appBecameActive {
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+		[self check];
+	});
+}
+
+- (NSUserDefaults *)defaults { return [NSUserDefaults standardUserDefaults]; }
+
+- (void)check {
+	if (_busy || _window) return;
+	NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+	if (now - _lastCheck < 120) return;
+
+	NSString *bundleId = [NSBundle mainBundle].bundleIdentifier;
+	NSString *current = AMUCurrentVersion();
+	if (!bundleId.length || !current.length) return;
+
+	_busy = YES;
+	_lastCheck = now;
+
+	__weak AMUController *weakSelf = self;
+	AMUGet([NSURL URLWithString:AMU_FEED], @{ @"Accept": @"application/json" }, ^(id json) {
+		AMUController *strongSelf = weakSelf;
+		if (!strongSelf) return;
+		NSDictionary *latest = [strongSelf latestFromFeed:json bundleId:bundleId];
+		if (!latest || !AMUIsNewer(AMUString(latest[@"version"]), current)) { strongSelf->_busy = NO; return; }
+
+		NSDictionary *headers = @{ @"apikey": AMU_ANON, @"Authorization": [@"Bearer " stringByAppendingString:AMU_ANON] };
+		AMUGet([NSURL URLWithString:AMU_SETTINGS], headers, ^(id settingsJSON) {
+			[strongSelf handleLatest:latest settingsJSON:settingsJSON bundleId:bundleId current:current];
+		});
+	});
+}
+
+/// Finds this app (by bundle id) in the store feed and returns its newest version info.
+- (NSDictionary *)latestFromFeed:(id)json bundleId:(NSString *)bundleId {
+	if (![json isKindOfClass:[NSDictionary class]]) return nil;
+	NSArray *apps = ((NSDictionary *)json)[@"apps"];
+	if (![apps isKindOfClass:[NSArray class]]) return nil;
+
+	for (id item in apps) {
+		if (![item isKindOfClass:[NSDictionary class]]) continue;
+		NSDictionary *app = item;
+		NSString *feedId = AMUString(app[@"bundleIdentifier"]);
+		if (!feedId.length || [feedId caseInsensitiveCompare:bundleId] != NSOrderedSame) continue;
+
+		NSArray *versions = [app[@"versions"] isKindOfClass:[NSArray class]] ? app[@"versions"] : nil;
+		NSDictionary *current = [versions.firstObject isKindOfClass:[NSDictionary class]] ? versions.firstObject : nil;
+
+		NSString *version = AMUString(current[@"version"]);
+		if (!version.length) version = AMUString(app[@"version"]);
+		if (!version.length) return nil;
+
+		NSString *notes = AMUString(current[@"localizedDescription"]);
+		if (!notes.length) notes = AMUString(current[@"versionDescription"]);
+		if (!notes.length) notes = AMUString(app[@"versionDescription"]);
+
+		return @{ @"version": version,
+		          @"name": AMUString(app[@"name"]),
+		          @"icon": AMUString(app[@"iconURL"]),
+		          @"notes": notes };
+	}
+	return nil;
+}
+
+- (NSDictionary *)parseSettings:(id)json {
+	if (![json isKindOfClass:[NSArray class]] || ![(NSArray *)json count]) return @{};
+	id row = [(NSArray *)json firstObject];
+	if (![row isKindOfClass:[NSDictionary class]]) return @{};
+	id value = row[@"value"];
+	if ([value isKindOfClass:[NSString class]]) {
+		NSData *data = [(NSString *)value dataUsingEncoding:NSUTF8StringEncoding];
+		id object = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+		return [object isKindOfClass:[NSDictionary class]] ? object : @{};
+	}
+	return [value isKindOfClass:[NSDictionary class]] ? value : @{};
+}
+
+- (void)handleLatest:(NSDictionary *)latest settingsJSON:(id)settingsJSON bundleId:(NSString *)bundleId current:(NSString *)current {
+	_busy = NO;
+
+	NSDictionary *cfg = [self parseSettings:settingsJSON];
+	if (!AMUBool(cfg[@"enabled"], YES)) return;
+	BOOL force = AMUBool(cfg[@"force"], NO);
+	BOOL allowIgnore = AMUBool(cfg[@"allow_ignore"], YES);
+	double snoozeHours = MAX(AMUNumber(cfg[@"snooze_hours"], 12), 0.1);
+
+	NSString *version = AMUString(latest[@"version"]);
+	NSString *ignoredKey = @"amu.ignored";
+	NSString *snoozeKey = @"amu.snooze";
+	if ([[[self defaults] stringForKey:ignoredKey] isEqualToString:version] && !force) return;
+	if (!force && [[self defaults] doubleForKey:snoozeKey] > [[NSDate date] timeIntervalSince1970]) return;
+
+	NSString *name = AMUString(latest[@"name"]);
+	if (!name.length) {
+		NSDictionary *info = [NSBundle mainBundle].infoDictionary;
+		name = AMUString(info[@"CFBundleDisplayName"]);
+		if (!name.length) name = AMUString(info[@"CFBundleName"]);
+	}
+
+	AMUViewController *controller = [[AMUViewController alloc] init];
+	controller.appName = name;
+	controller.latestVersion = version;
+	controller.currentVersion = current;
+	controller.notes = AMUString(latest[@"notes"]);
+	controller.iconURL = AMUString(latest[@"icon"]);
+	controller.bundleId = bundleId;
+	controller.force = force;
+	controller.allowIgnore = allowIgnore && !force;
+
+	__weak AMUController *weakSelf = self;
+	controller.onLater = ^{
+		[[weakSelf defaults] setDouble:[[NSDate date] timeIntervalSince1970] + snoozeHours * 3600.0 forKey:snoozeKey];
+		[weakSelf dismiss];
+	};
+	controller.onIgnore = ^{
+		[[weakSelf defaults] setObject:version forKey:ignoredKey];
+		[weakSelf dismiss];
+	};
+
+	controller.onUpdateStarted = ^{
+		// the store takes over: don't show the sheet again for a few minutes
+		[[weakSelf defaults] setDouble:[[NSDate date] timeIntervalSince1970] + 600.0 forKey:snoozeKey];
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+			[weakSelf dismiss];
+		});
+	};
+
+	[self present:controller];
+}
+
+- (void)present:(UIViewController *)controller {
+	UIWindowScene *scene = nil;
+	if (@available(iOS 13.0, *)) {
+		for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
+			if ([candidate isKindOfClass:[UIWindowScene class]] && candidate.activationState == UISceneActivationStateForegroundActive) {
+				scene = (UIWindowScene *)candidate;
+				break;
+			}
+		}
+	}
+
+	UIWindow *window = nil;
+	if (@available(iOS 13.0, *)) {
+		if (scene) window = [[UIWindow alloc] initWithWindowScene:scene];
+	}
+	if (!window) window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+
+	window.windowLevel = UIWindowLevelAlert + 1000;
+	window.rootViewController = controller;
+	window.backgroundColor = [UIColor clearColor];
+	window.hidden = NO;
+	_window = window;
+}
+
+- (void)dismiss {
+	_window.hidden = YES;
+	_window.rootViewController = nil;
+	_window = nil;
+}
+
+@end
+
+#pragma mark - Entry point
+
+__attribute__((constructor))
+static void AMUInit(void) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[[AMUController shared] start];
+	});
+}

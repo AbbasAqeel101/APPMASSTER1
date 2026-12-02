@@ -25,6 +25,13 @@ deps:
 	jq -j '.key1, .key2' cert.json > deps/server.pem
 	jq -r '.info.domains.commonName' cert.json > deps/commonName.txt
 
+	# in-app updater tweak (injected into every app the store signs; its "Update now" opens appmaster://update/<bundle id>). A failure here must not
+	# break the store build: the store simply skips the injection when the dylib is missing.
+	xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -dynamiclib -fobjc-arc -O2 \
+		-Wno-deprecated-declarations -framework UIKit -framework Foundation \
+		-install_name @rpath/AMUpdate.dylib -o deps/AMUpdate.dylib AMUpdate/AMUpdate.m \
+		|| echo "WARNING: AMUpdate.dylib failed to build (the in-app updater will be missing)"
+
 
 $(PLATFORMS): deps
 	rm -rf _build
@@ -54,6 +61,13 @@ $(PLATFORMS): deps
 		PLIST="_build/Payload/AppMaster.app/Info.plist"; \
 		/usr/libexec/PlistBuddy -c "Set :CFBundleName AppMaster" "$$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleName string AppMaster" "$$PLIST"; \
 		/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AppMaster" "$$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string AppMaster" "$$PLIST"; \
+		/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$$PLIST" >/dev/null 2>&1 || /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$$PLIST"; \
+		N=0; \
+		while /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:$$N" "$$PLIST" >/dev/null 2>&1; do N=$$((N+1)); done; \
+		/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:$$N dict" "$$PLIST"; \
+		/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:$$N:CFBundleURLName string app.appmaster.update" "$$PLIST"; \
+		/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:$$N:CFBundleURLSchemes array" "$$PLIST"; \
+		/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:$$N:CFBundleURLSchemes:0 string appmaster" "$$PLIST"; \
 	fi
 
 	codesign --force --sign - --timestamp=none _build/Payload/AppMaster.app
