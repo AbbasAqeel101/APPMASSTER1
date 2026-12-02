@@ -132,9 +132,9 @@ struct FeatherApp: App {
 			// a double tap or a repeated callback must not start the same download twice
 			let requestKey = "amu.lastRequest.\(bundle.lowercased())"
 			let now = Date().timeIntervalSince1970
-			if now - UserDefaults.standard.double(forKey: requestKey) < 30 { return }
+			if now - UserDefaults.standard.double(forKey: requestKey) < 10 { return }
 			UserDefaults.standard.set(now, forKey: requestKey)
-			AppUpdateRequest.run(bundle: bundle)
+			AppUpdateRequest.run(bundle: bundle, requestKey: requestKey)
 			return
 		}
 
@@ -593,7 +593,9 @@ struct AppUpdateSheet: View {
 enum AppUpdateRequest {
 	private static let feedURL = URL(string: "https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/app-catalog-feed")!
 
-	static func run(bundle: String) {
+	static func run(bundle: String, requestKey: String? = nil) {
+		// show something right away: the person came from another app and is waiting
+		OneTapInstaller.shared.showChecking()
 		let request = URLRequest(url: feedURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
 		URLSession.shared.dataTask(with: request) { data, _, _ in
 			guard
@@ -604,6 +606,7 @@ enum AppUpdateRequest {
 					($0["bundleIdentifier"] as? String)?.caseInsensitiveCompare(bundle) == .orderedSame
 				})
 			else {
+				if let requestKey { UserDefaults.standard.removeObject(forKey: requestKey) }
 				DispatchQueue.main.async { OneTapInstaller.shared.fail(.localized("Couldn't find this app in the store.")) }
 				return
 			}
@@ -615,12 +618,15 @@ enum AppUpdateRequest {
 				link.lowercased().hasPrefix("https://"),
 				let ipaURL = URL(string: link)
 			else {
+				if let requestKey { UserDefaults.standard.removeObject(forKey: requestKey) }
 				DispatchQueue.main.async { OneTapInstaller.shared.fail(.localized("Couldn't find this app in the store.")) }
 				return
 			}
 
 			let name = (app["name"] as? String) ?? bundle
 			DispatchQueue.main.async {
+				// an old finished / failed download of the same IPA must not be reused
+				DownloadManager.shared.discardStaleDownloads(for: ipaURL)
 				let autoInstall = OneTapInstaller.shared.begin(name: name)
 				_ = DownloadManager.shared.startDownload(
 					from: ipaURL,

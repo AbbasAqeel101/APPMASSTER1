@@ -96,6 +96,11 @@ final class OneTapInstaller: ObservableObject {
 		return ok
 	}
 
+	/// Shown right away when an in-app "Update now" opens the store, until the download starts.
+	func showChecking() {
+		_set(.preparing(.localized("the update")))
+	}
+
 	func reset() {
 		_customizeMode = false
 		_customization = nil
@@ -186,7 +191,7 @@ final class OneTapInstaller: ObservableObject {
 		_customizeMode = false
 		DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
 			guard let self, let signed = self._latestSigned() else { return }
-			self.installApp = AnyApp(base: signed)
+			self._presentInstall(signed)
 		}
 	}
 
@@ -250,15 +255,9 @@ final class OneTapInstaller: ObservableObject {
 			options.appName = custom
 		}
 
-		// A profile with an explicit App ID only installs an app that uses exactly that
-		// identifier, so use the certificate's identifier automatically.
-		if
-			!customIdentifier,
-			let certificate,
-			let certificateIdentifier = Storage.shared.getCertificateAppIdentifier(for: certificate)
-		{
-			options.appIdentifier = certificateIdentifier
-		}
+		// AppMaster v36: every app is installed with its OWN bundle identifier (or the one the person
+		// typed / mapped in the signing options). The certificate's App ID is no longer forced on
+		// the app, otherwise every app got the same identifier and replaced the previous one.
 
 		let finalOptions = options
 
@@ -287,8 +286,44 @@ final class OneTapInstaller: ObservableObject {
 			self._stopBackgroundKeepAlive()
 			self._set(.ready(signed.name ?? name), hideAfter: 5)
 			// the install sheet starts the local server and opens the iOS install prompt
+			self._presentInstall(signed)
+		}
+	}
+
+
+	/// The iOS install prompt (itms-services) only opens while the store is in the foreground.
+	/// If signing finished while the person was away, wait until the store is active again.
+	private var _activeObserver: NSObjectProtocol?
+
+	private func _presentInstall(_ signed: Signed) {
+		let show = { [weak self] in
+			guard let self else { return }
+			if let observer = self._activeObserver {
+				NotificationCenter.default.removeObserver(observer)
+				self._activeObserver = nil
+			}
 			self.installApp = AnyApp(base: signed)
 		}
+
+		let run = { [weak self] in
+			guard let self else { return }
+			if UIApplication.shared.applicationState == .active {
+				// small delay so the root view is ready to present the sheet
+				DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: show)
+			} else {
+				self._set(.ready(signed.name ?? ""), hideAfter: nil)
+				if let observer = self._activeObserver { NotificationCenter.default.removeObserver(observer) }
+				self._activeObserver = NotificationCenter.default.addObserver(
+					forName: UIApplication.didBecomeActiveNotification,
+					object: nil,
+					queue: .main
+				) { _ in
+					DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: show)
+				}
+			}
+		}
+
+		if Thread.isMainThread { run() } else { DispatchQueue.main.async(execute: run) }
 	}
 
 	// MARK: Storage helpers

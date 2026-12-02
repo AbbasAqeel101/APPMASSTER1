@@ -282,6 +282,16 @@ class DownloadManager: NSObject, ObservableObject {
 		}
 	}
 	
+	/// Drops an earlier download of the same IPA (finished, failed or stuck) so a new one starts clean.
+	func discardStaleDownloads(for url: URL) {
+		for stale in downloads.filter({ $0.url == url }) {
+			stale.parallel?.cancel()
+			stale.parallel = nil
+			stale.task?.cancel()
+			downloads.removeAll { $0.id == stale.id }
+		}
+	}
+
 	func isManualDownload(_ string: String) -> Bool {
 		return string.contains("FeatherManualDownload")
 	}
