@@ -70,6 +70,11 @@ struct InstallPreviewView: View {
 					_isWebviewPresenting = false
 				}
 				
+				// the prompt was accepted (iOS asked for the IPA): go back to the app that asked for the update
+				if case .sendingPayload = newStatus, let bundle = OneTapInstaller.shared.takeReturnBundle() {
+					UIApplication.openApp(with: bundle)
+				}
+
 				if case .installing = newStatus {
 					OneTapInstaller.shared.installTransferFinished()
 					if progressTask == nil {
@@ -142,6 +147,8 @@ struct InstallPreviewView: View {
 	/// now; the local server holds the IPA request until the signed app is packaged below.
 	private func _installEarly() {
 		viewModel.status = .ready
+		// "Cancel" on the iOS prompt cancels the download as well
+		OneTapInstaller.shared.watchPromptAnswer(viewModel: viewModel)
 
 		Task.detached {
 			guard let signed = await OneTapInstaller.shared.waitForEarlySigned() else {

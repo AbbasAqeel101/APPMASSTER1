@@ -485,6 +485,14 @@ private struct HomeSlideDownloadButton: View {
 			sourceProvenance: SourceAppProvenance(sourceURL: sourceURL, repository: source, app: app),
 			autoInstall: autoInstall
 		)
+		if autoInstall {
+			// same as the Install button of the app page: the iOS prompt opens right away
+			OneTapInstaller.shared.presentEarlyPrompt(
+				name: app.currentName,
+				identifier: app.id,
+				version: app.currentVersion
+			)
+		}
 	}
 
 	private func _observe() {

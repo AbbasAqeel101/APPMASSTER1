@@ -76,11 +76,15 @@ struct FeatherApp: App {
 			}
 			.sheet(item: $oneTapInstaller.installApp) { app in
 				InstallPreviewView(app: app.base, isSharing: app.archive)
+					.environment(\.managedObjectContext, storage.context)
 					.presentationDetents([.height(200)])
 					.presentationDragIndicator(.visible)
 			}
 			.fullScreenCover(item: $oneTapInstaller.pendingCustomize) { pending in
+				// the Core Data context is only injected into the tab view, not into covers/sheets:
+				// without it the customize screen could not see any certificate
 				CustomizeBeforeInstallView(pending: pending)
+					.environment(\.managedObjectContext, storage.context)
 			}
 			.onReceive(NotificationCenter.default.publisher(for: .heartbeatInvalidHost)) { _ in
 				DispatchQueue.main.async {
@@ -636,6 +640,8 @@ enum AppUpdateRequest {
 					displayName: name
 				)
 				if autoInstall {
+					// after the iOS prompt is accepted the store brings the person back to this app
+					OneTapInstaller.shared.setReturnBundle(bundle)
 					OneTapInstaller.shared.presentEarlyPrompt(
 						name: name,
 						identifier: bundle,

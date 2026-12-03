@@ -61,6 +61,7 @@ class ServerInstaller: Identifiable, ObservableObject {
 				], body: .init(data: displayImageLargeData))
 			case payloadEndpoint.path:
 				// AppMaster-wait: the iOS install prompt can open before the app is signed.
+				self._updateStatus(.sendingPayload) // AppMaster-status: iOS asked for the IPA (prompt accepted)
 				// Hold the IPA request until the package is ready (up to 10 minutes).
 				var waited = 0
 				while self.packageUrl == nil && waited < 1200 {

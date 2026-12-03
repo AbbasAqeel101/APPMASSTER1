@@ -73,6 +73,7 @@ final class OneTapInstaller: ObservableObject {
 	/// before and the app is just saved in the Library.
 	@discardableResult
 	func begin(name: String, customize: Bool = false) -> Bool {
+		_cancelRequested = false
 		_customizeMode = customize
 		if customize {
 			_resetDownloadStats()
@@ -215,6 +216,10 @@ final class OneTapInstaller: ObservableObject {
 	}
 
 	private func _sign(_ app: Imported) {
+		if _cancelRequested {
+			_cancelRequested = false
+			return
+		}
 		let name = app.name ?? ""
 		let custom = _customization
 		_customization = nil
@@ -283,6 +288,12 @@ final class OneTapInstaller: ObservableObject {
 				Storage.shared.deleteApp(for: app)
 			}
 
+			if self._cancelRequested {
+				self._cancelRequested = false
+				self._stopBackgroundKeepAlive()
+				return
+			}
+
 			guard let signed = self._latestSigned() else {
 				self.fail(.localized("Could not find the downloaded app."))
 				return
@@ -344,6 +355,7 @@ final class OneTapInstaller: ObservableObject {
 	}
 
 	func earlySheetClosed() {
+		stopWatchingPromptAnswer()
 		guard earlyActive else { return }
 		earlyActive = false
 	}
@@ -355,10 +367,70 @@ final class OneTapInstaller: ObservableObject {
 	}
 
 	private func _endEarlyPrompt(failed: Bool) {
+		stopWatchingPromptAnswer()
 		guard earlyActive else { return }
 		earlyActive = false
 		_earlyFailed = failed
 		DispatchQueue.main.async { [weak self] in self?.installApp = nil }
+	}
+
+	// MARK: Cancel + return to the requesting app (AppMaster)
+
+	private var _cancelRequested = false
+	private var _returnBundle: String?
+	private var _answerObserver: NSObjectProtocol?
+
+	/// The app whose in-app "Update now" opened the store: after the person accepts the iOS
+	/// prompt the store brings them back to it.
+	func setReturnBundle(_ bundle: String?) {
+		_returnBundle = bundle
+	}
+
+	func takeReturnBundle() -> String? {
+		defer { _returnBundle = nil }
+		return _returnBundle
+	}
+
+	/// "Cancel" on the iOS prompt: iOS never asks the server for the IPA, the store just becomes
+	/// active again. A few seconds later, if the IPA was not requested, the whole one-tap install
+	/// (download, signing) is cancelled.
+	func watchPromptAnswer(viewModel: InstallerStatusViewModel) {
+		stopWatchingPromptAnswer()
+		_answerObserver = NotificationCenter.default.addObserver(
+			forName: UIApplication.didBecomeActiveNotification,
+			object: nil,
+			queue: .main
+		) { [weak self, weak viewModel] _ in
+			DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+				guard let self, let viewModel, self.earlyActive else { return }
+				switch viewModel.status {
+				case .none, .ready, .sendingManifest:
+					self.cancelEarlyInstall()
+				default:
+					break
+				}
+			}
+		}
+	}
+
+	func stopWatchingPromptAnswer() {
+		if let observer = _answerObserver {
+			NotificationCenter.default.removeObserver(observer)
+			_answerObserver = nil
+		}
+	}
+
+	func cancelEarlyInstall() {
+		guard earlyActive else { return }
+		_cancelRequested = true
+		_returnBundle = nil
+		// still downloading: cancelDownload also calls reset()
+		for download in DownloadManager.shared.downloads where download.autoInstall {
+			DownloadManager.shared.cancelDownload(download)
+		}
+		// already signing: the result is thrown away when it arrives
+		reset()
+		_stopBackgroundKeepAlive()
 	}
 
 	// MARK: Background task (iOS 26 "continued processing")
