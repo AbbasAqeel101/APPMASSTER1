@@ -18,6 +18,7 @@ import CoreData
 import UIKit
 import UserNotifications
 import NimbleViews
+import IDeviceSwift
 
 final class OneTapInstaller: ObservableObject {
 	static let shared = OneTapInstaller()
@@ -576,14 +577,9 @@ struct OneTapToastView: View {
 		switch _installer.phase {
 		case .idle:
 			return nil
-		case .downloading(let name):
-			return (String.localized("Downloading %@", arguments: name), nil, true)
-		case .preparing(let name):
-			return (String.localized("Preparing %@", arguments: name), nil, true)
-		case .signing(let name):
-			return (String.localized("Signing %@", arguments: name), nil, true)
-		case .ready(let name):
-			return (String.localized("Ready to install %@", arguments: name), "checkmark.seal.fill", false)
+		case .downloading, .preparing, .signing, .ready:
+			// no progress capsule any more: the iOS install prompt appears right away
+			return nil
 		case .failed(let message):
 			return (message, "exclamationmark.triangle.fill", false)
 		}
