@@ -9,6 +9,7 @@ import Foundation
 import Combine
 import UIKit.UIImpactFeedbackGenerator
 import BackgroundTasks
+import NimbleExtensions
 
 class Download: Identifiable, @unchecked Sendable {
 	@Published var progress: Double = 0.0
@@ -347,8 +348,44 @@ extension DownloadManager: URLSessionDownloadDelegate {
 		}
 	}
 	
+	/// AppMaster: a dead / blocked link answers with a web page (404, 403, an expired link...).
+	/// That page used to be saved as the "IPA" and the import then failed with the unreadable
+	/// "Zip error 1". Returns a clear message when the downloaded file can't be an IPA.
+	private static func _invalidPackage(at file: URL, response: URLResponse?) -> String? {
+		let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+		if !(200...299).contains(status) {
+			return String.localized("The app link is not working (HTTP %d). Ask the store owner to update it.", arguments: status)
+		}
+		guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+		defer { try? handle.close() }
+		let head = handle.readData(ofLength: 2)
+		// "PK" = the start of every zip / IPA
+		if head.count == 2, head[head.startIndex] == 0x50, head[head.startIndex + 1] == 0x4B { return nil }
+		return String.localized("The downloaded file is not a valid IPA. The app link may be broken, ask the store owner to update it.")
+	}
+	
 	func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
 		guard let download = getDownloadTask(by: downloadTask) else { return }
+		
+		if let problem = Self._invalidPackage(at: location, response: downloadTask.response) {
+			DispatchQueue.main.async {
+				if let index = self.getDownloadIndex(by: download.id) {
+					self.downloads.remove(at: index)
+				}
+				#if !targetEnvironment(macCatalyst)
+				if #available(iOS 26.0, *) {
+					BackgroundTaskManager.shared.stopTask(for: download.id, success: false)
+				}
+				self._updateBackgroundAudioState()
+				#endif
+				if download.autoInstall {
+					OneTapInstaller.shared.fail(problem)
+				} else {
+					UIAlertController.showAlertWithOk(title: .localized("Download failed"), message: problem)
+				}
+			}
+			return
+		}
 		
 		if download.autoInstall {
 			DispatchQueue.main.async { OneTapInstaller.shared.markPreparing() }

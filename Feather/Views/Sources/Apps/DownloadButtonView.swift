@@ -101,6 +101,15 @@ struct DownloadButtonView: View {
 								sourceProvenance: provenance,
 								autoInstall: autoInstall
 							)
+							if autoInstall {
+								// same as "Install": the iOS prompt opens right away, with the identifier,
+								// name and version chosen on the Customize screen in the manifest
+								installer.presentEarlyPrompt(
+									name: target.currentName,
+									identifier: target.id,
+									version: target.currentVersion
+								)
+							}
 						}
 					} label: {
 						_pill(.localized("Customize"), prominent: false)

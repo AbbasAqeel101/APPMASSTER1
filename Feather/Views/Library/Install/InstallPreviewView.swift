@@ -25,13 +25,26 @@ struct InstallPreviewView: View {
 	@StateObject var installer: ServerInstaller
 	
 	@State var isSharing: Bool
+	/// AppMaster: the one-tap install runs this view with no window at all (only the iOS prompt
+	/// is shown). It is then hosted invisibly by FeatherApp, so "closing" it means clearing
+	/// OneTapInstaller.installApp instead of dismissing a sheet.
+	let hidden: Bool
 	
-	init(app: AppInfoPresentable, isSharing: Bool = false) {
+	init(app: AppInfoPresentable, isSharing: Bool = false, hidden: Bool = false) {
 		self.app = app
 		self.isSharing = isSharing
+		self.hidden = hidden
 		let viewModel = InstallerStatusViewModel(isIdevice: UserDefaults.standard.integer(forKey: "Feather.installationMethod") == 1)
 		self._viewModel = StateObject(wrappedValue: viewModel)
 		self._installer = StateObject(wrappedValue: try! ServerInstaller(app: app, viewModel: viewModel))
+	}
+	
+	private func _close() {
+		if hidden {
+			OneTapInstaller.shared.installApp = nil
+		} else {
+			dismiss()
+		}
 	}
 	
 	// MARK: Body
@@ -83,6 +96,11 @@ struct InstallPreviewView: View {
 							viewModel: viewModel
 						)
 					}
+				}
+				
+				if hidden, case .broken(let error) = newStatus {
+					// no window to show the "Error" status in: use the failure capsule
+					OneTapInstaller.shared.fail(String(describing: error))
 				}
 				
 				switch newStatus {
@@ -152,7 +170,7 @@ struct InstallPreviewView: View {
 
 		Task.detached {
 			guard let signed = await OneTapInstaller.shared.waitForEarlySigned() else {
-				await MainActor.run { dismiss() }
+				await MainActor.run { _close() }
 				return
 			}
 
@@ -167,7 +185,7 @@ struct InstallPreviewView: View {
 			} catch {
 				await MainActor.run {
 					OneTapInstaller.shared.fail(String(describing: error))
-					dismiss()
+					_close()
 				}
 			}
 		}
@@ -219,12 +237,12 @@ struct InstallPreviewView: View {
 					
 					if await !_useShareSheet {
 						await MainActor.run {
-							dismiss()
+							_close()
 						}
 					} else {
 						if let package {
 							await MainActor.run {
-								dismiss()
+								_close()
 								UIActivityViewController.show(activityItems: [package])
 							}
 						}
@@ -239,7 +257,7 @@ struct InstallPreviewView: View {
 						message: String(describing: error),
 						action: {
 							HeartbeatManager.shared.start(true)
-							dismiss()
+							_close()
 						}
 					)
 				}

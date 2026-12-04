@@ -74,7 +74,25 @@ struct FeatherApp: App {
 					.padding(.horizontal, 20)
 					.padding(.bottom, 92)
 			}
-			.sheet(item: $oneTapInstaller.installApp) { app in
+			// AppMaster: with the default way of installing (iOS prompt through the local server) the
+			// install runs invisibly: no bottom window, only the iOS "wants to install" prompt.
+			// The other install methods keep their progress sheet.
+			.background {
+				if Self._installRunsHidden, let app = oneTapInstaller.installApp {
+					InstallPreviewView(app: app.base, isSharing: app.archive, hidden: true)
+						.environment(\.managedObjectContext, storage.context)
+						.id(app.id)
+						.frame(width: 1, height: 1)
+						.clipped()
+						.opacity(0)
+						.allowsHitTesting(false)
+						.accessibilityHidden(true)
+				}
+			}
+			.sheet(item: Binding<AnyApp?>(
+				get: { Self._installRunsHidden ? nil : oneTapInstaller.installApp },
+				set: { oneTapInstaller.installApp = $0 }
+			)) { app in
 				InstallPreviewView(app: app.base, isSharing: app.archive)
 					.environment(\.managedObjectContext, storage.context)
 					.presentationDetents([.height(200)])
@@ -121,6 +139,13 @@ struct FeatherApp: App {
 				UIApplication.topViewController()?.view.window?.tintColor = UIColor(Color(hex: UserDefaults.standard.string(forKey: "Feather.userTintColor") ?? "#848ef9"))
 			}
 		}
+	}
+	
+	/// true = the install window stays hidden (installation method "Server" + fully local)
+	private static var _installRunsHidden: Bool {
+		let defaults = UserDefaults.standard
+		return defaults.integer(forKey: "Feather.installationMethod") == 0
+			&& defaults.integer(forKey: "Feather.serverMethod") == 0
 	}
 	
 	private func _handleURL(_ url: URL) {

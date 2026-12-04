@@ -8,7 +8,7 @@
 //  ordered list of rows, in the same style as Feather's Settings screen:
 //
 //    Profile · Certificates · Appearance · Notifications · About AppMaster
-//    Features: Signing Options · Archive & Compression · Installation ·
+//    Features: Signing Options · Archive & Compression · Installation · Modifications ·
 //              Storage · Backup & Restore · Reset
 //    Language · Help & Support
 //
@@ -194,6 +194,9 @@ extension ProfileView {
 			}
 			NavigationLink(destination: InstallationView()) {
 				AppRowLabel(.localized("Installation"), systemImage: "arrow.down.circle")
+			}
+			NavigationLink(destination: TweaksLibraryView()) {
+				AppRowLabel(.localized("Modifications"), systemImage: "puzzlepiece.extension")
 			}
 			NavigationLink(destination: StorageView()) {
 				AppRowLabel(.localized("Storage"), systemImage: "internaldrive")

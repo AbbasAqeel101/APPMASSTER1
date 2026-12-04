@@ -216,6 +216,50 @@ final class OneTapInstaller: ObservableObject {
 		return Storage.shared.getCertificate(for: index) ?? Storage.shared.getAllCertificates().first
 	}
 
+	/// The signing options exactly as they will be used for this app (typed identifier / name,
+	/// PPQ string, per-app identifier + display name mappings). Shared by the signing step and by
+	/// the early iOS prompt, so the manifest always carries the identifier the IPA really gets.
+	private func _resolveOptions(
+		base: Options,
+		custom: Customization?,
+		certificate: CertificatePair?,
+		identifier: String?,
+		name: String?
+	) -> Options {
+		var options = base
+		// an identifier typed on the customize screen is kept as it is
+		let customIdentifier = custom != nil && (options.appIdentifier ?? "").isEmpty == false
+
+		if
+			!customIdentifier,
+			options.ppqProtection,
+			let identifier,
+			let certificate,
+			certificate.ppQCheck
+		{
+			options.appIdentifier = "\(identifier).\(options.ppqString)"
+		}
+
+		if
+			!customIdentifier,
+			let identifier,
+			let mapped = options.identifiers[identifier]
+		{
+			options.appIdentifier = mapped
+		}
+
+		if
+			(options.appName ?? "").isEmpty,
+			let name,
+			let mapped = options.displayNames[name]
+		{
+			options.appName = mapped
+		}
+
+		return options
+	}
+
+
 	private func _sign(_ app: Imported) {
 		if _cancelRequested {
 			_cancelRequested = false
@@ -236,35 +280,13 @@ final class OneTapInstaller: ObservableObject {
 		_startBackgroundKeepAlive()
 
 		// Same rules the manual signing screen applies before "Start Signing"
-		var options = baseOptions
-		// an identifier typed on the customize screen is kept as it is
-		let customIdentifier = custom != nil && (options.appIdentifier ?? "").isEmpty == false
-
-		if
-			!customIdentifier,
-			options.ppqProtection,
-			let identifier = app.identifier,
-			let certificate,
-			certificate.ppQCheck
-		{
-			options.appIdentifier = "\(identifier).\(options.ppqString)"
-		}
-
-		if
-			!customIdentifier,
-			let current = app.identifier,
-			let custom = options.identifiers[current]
-		{
-			options.appIdentifier = custom
-		}
-
-		if
-			(options.appName ?? "").isEmpty,
-			let current = app.name,
-			let custom = options.displayNames[current]
-		{
-			options.appName = custom
-		}
+		let options = _resolveOptions(
+			base: baseOptions,
+			custom: custom,
+			certificate: certificate,
+			identifier: app.identifier,
+			name: app.name
+		)
 
 		// AppMaster v36: every app is installed with its OWN bundle identifier (or the one the person
 		// typed / mapped in the signing options). The certificate's App ID is no longer forced on
@@ -338,10 +360,25 @@ final class OneTapInstaller: ObservableObject {
 		guard let identifier, !identifier.isEmpty, let version, !version.isEmpty else { return }
 		guard installApp == nil, !earlyActive, _canSign else { return }
 
+		// the prompt must show (and the manifest must carry) what the signed app will really be:
+		// the identifier / name / version typed on the Customize screen, the PPQ string, mappings...
+		let custom = _customization
+		let certificate = custom?.certificate ?? _defaultCertificate()
+		let resolved = _resolveOptions(
+			base: custom?.options ?? OptionsManager.shared.options,
+			custom: custom,
+			certificate: certificate,
+			identifier: identifier,
+			name: name
+		)
+		let finalIdentifier = (resolved.appIdentifier ?? "").isEmpty ? identifier : resolved.appIdentifier!
+		let finalName = (resolved.appName ?? "").isEmpty ? name : resolved.appName!
+		let finalVersion = (resolved.appVersion ?? "").isEmpty ? version : resolved.appVersion!
+
 		_earlySigned = nil
 		_earlyFailed = false
 		earlyActive = true
-		installApp = AnyApp(base: PendingApp(name: name, version: version, identifier: identifier))
+		installApp = AnyApp(base: PendingApp(name: finalName, version: finalVersion, identifier: finalIdentifier))
 	}
 
 	/// Waits (up to 10 minutes) until the app is signed. nil = failed / cancelled.
@@ -402,19 +439,36 @@ final class OneTapInstaller: ObservableObject {
 			object: nil,
 			queue: .main
 		) { [weak self, weak viewModel] _ in
-			DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-				guard let self, let viewModel, self.earlyActive else { return }
-				switch viewModel.status {
-				case .none, .ready, .sendingManifest:
+			guard let self, let viewModel, self.earlyActive else { return }
+			// iOS has no "Cancel" callback. After "Install" iOS asks the local server for the IPA
+			// within a moment (status becomes .sendingPayload); if that does not happen the prompt
+			// was cancelled. Check every 0.1 s instead of waiting a fixed 5 seconds.
+			let token = UUID()
+			self._answerPollToken = token
+			self._pollPromptAnswer(viewModel, token: token, since: Date())
+		}
+	}
+
+	private var _answerPollToken: UUID?
+
+	private func _pollPromptAnswer(_ viewModel: InstallerStatusViewModel, token: UUID, since start: Date) {
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak viewModel] in
+			guard let self, let viewModel, self.earlyActive, self._answerPollToken == token else { return }
+			switch viewModel.status {
+			case .none, .ready, .sendingManifest:
+				if Date().timeIntervalSince(start) >= 2.0 {
 					self.cancelEarlyInstall()
-				default:
-					break
+				} else {
+					self._pollPromptAnswer(viewModel, token: token, since: start)
 				}
+			default:
+				break // iOS asked for the IPA: the prompt was accepted
 			}
 		}
 	}
 
 	func stopWatchingPromptAnswer() {
+		_answerPollToken = nil
 		if let observer = _answerObserver {
 			NotificationCenter.default.removeObserver(observer)
 			_answerObserver = nil

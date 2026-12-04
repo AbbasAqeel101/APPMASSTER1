@@ -194,6 +194,13 @@ final class ParallelDownloader: NSObject, URLSessionDownloadDelegate, @unchecked
 				try output.close()
 
 				if length != expectedTotal { throw URLError(.cannotParseResponse) }
+				// the joined file must start like a zip / IPA ("PK"), otherwise try the normal download
+				let check = try FileHandle(forReadingFrom: destination)
+				let head = check.readData(ofLength: 2)
+				try? check.close()
+				if head.count < 2 || head[head.startIndex] != 0x50 || head[head.startIndex + 1] != 0x4B {
+					throw URLError(.cannotParseResponse)
+				}
 
 				session?.finishTasksAndInvalidate()
 				_cleanup()
@@ -215,6 +222,13 @@ final class ParallelDownloader: NSObject, URLSessionDownloadDelegate, @unchecked
 		totalBytesExpectedToWrite: Int64
 	) {
 		guard let index = Int(downloadTask.taskDescription ?? "") else { return }
+
+		// A host that ignores "Range" answers every part with the WHOLE file (status 200).
+		// Switch to the normal download at once instead of pulling the file once per part.
+		if let http = downloadTask.response as? HTTPURLResponse, http.statusCode != 206 {
+			fallback()
+			return
+		}
 
 		lock.lock()
 		if done { lock.unlock(); return }
