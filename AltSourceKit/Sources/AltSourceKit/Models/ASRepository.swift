@@ -206,6 +206,9 @@ extension ASRepository {
 		public var ageRating: String?
 		public var genre: String?
 
+		/// AppMaster: the big background of the app's App Store page (dashboard > hero sync).
+		public var heroURL: URL?
+
 		public var marketplaceID: String?
 
 		public struct Screenshots: Decodable, Hashable, Sendable {
@@ -325,6 +328,7 @@ extension ASRepository {
 			self.ratingCount = try? container.decodeIfPresent(Int.self, forKey: .ratingCount)
 			self.ageRating = try? container.decodeIfPresent(String.self, forKey: .ageRating)
 			self.genre = try? container.decodeIfPresent(String.self, forKey: .genre)
+			self.heroURL = try? container.decodeIfPresent(URL.self, forKey: .heroURL)
 			
 			if
 				let marketplaceID = try container.decodeIfPresent(String.self, forKey: .marketplaceID),
@@ -384,7 +388,7 @@ extension ASRepository {
 			     localizedDescription, iconURL, tintColor, size, category, section, downloads, beta
 			case permissions, appPermissions
 			case screenshots, screenshotURLs, descriptionEN
-			case rating, ratingCount, ageRating, genre
+			case rating, ratingCount, ageRating, genre, heroURL
 			case marketplaceID
 		}
 		

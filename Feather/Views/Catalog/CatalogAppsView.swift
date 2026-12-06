@@ -18,6 +18,7 @@ struct CatalogAppsView: View {
 
 	@StateObject private var viewModel = SourcesViewModel.shared
 	@ObservedObject private var _prefs = UserCategoryPrefs.shared
+	@ObservedObject private var _banners = TabBannersStore.shared
 	@State private var _selectedCategory: String?
 	@State private var _isLibraryPresenting = false
 	@State private var _limit = 60
@@ -61,10 +62,14 @@ struct CatalogAppsView: View {
 
 		NBNavigationView(_title, displayMode: .inline) {
 			List {
-				CatalogChipsBar(categories: categories, selection: $_selectedCategory)
-					.listRowInsets(EdgeInsets())
-					.listRowSeparator(.hidden)
-					.listRowBackground(Color.clear)
+				// App Store style banners above the apps (only on the "All" chip)
+				let banners = _banners.banners(for: kind)
+				if _validSelection(categories) == nil, !banners.isEmpty, let repository = all.first?.repository {
+					TabBannersSection(banners: banners, repo: repository, sourceURL: all.first?.sourceURL)
+						.listRowInsets(EdgeInsets())
+						.listRowSeparator(.hidden)
+						.listRowBackground(Color.clear)
+				}
 
 				ForEach(visible.prefix(_limit)) { entry in
 					CatalogRowView(entry: entry)
@@ -78,6 +83,11 @@ struct CatalogAppsView: View {
 			}
 			.onChange(of: _selectedCategory) { _ in _limit = 60 }
 			.listStyle(.plain)
+			// the category chips stay at the very top, like the App Store
+			.safeAreaInset(edge: .top, spacing: 0) {
+				CatalogChipsBar(categories: categories, selection: $_selectedCategory)
+					.background(.bar)
+			}
 			.overlay {
 				if visible.isEmpty {
 					_placeholder()
@@ -102,10 +112,14 @@ struct CatalogAppsView: View {
 			}
 			.refreshable {
 				await viewModel.fetchSources(_sources, refresh: true)
+				await TabBannersStore.shared.refresh()
 			}
 		}
 		.task(id: Array(_sources)) {
 			await viewModel.fetchSources(_sources)
+		}
+		.task {
+			await TabBannersStore.shared.refresh()
 		}
 	}
 

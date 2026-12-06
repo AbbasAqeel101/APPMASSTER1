@@ -78,4 +78,34 @@ final class SourcesViewModel: ObservableObject {
 			}
 		}
 	}
+
+	/// AppMaster: downloads the sources again WITHOUT clearing what is on screen (no spinner, no
+	/// flicker). The store's own feed is asked to skip its server cache. A source that fails to
+	/// load keeps its previous content.
+	@MainActor
+	func silentRefresh(_ list: [AltSource]) async {
+		for source in list {
+			guard var url = source.sourceURL else { continue }
+			if url.absoluteString.contains("app-catalog-feed"),
+			   var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+				var items = components.queryItems ?? []
+				items.removeAll { $0.name == "fresh" || $0.name == "t" }
+				items.append(URLQueryItem(name: "fresh", value: "1"))
+				items.append(URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970))))
+				components.queryItems = items
+				url = components.url ?? url
+			}
+			let fetched: ASRepository? = await withCheckedContinuation { continuation in
+				_dataService.fetch(from: url) { (result: RepositoryDataHandler) in
+					switch result {
+					case .success(let repo): continuation.resume(returning: repo)
+					case .failure: continuation.resume(returning: nil)
+					}
+				}
+			}
+			if let fetched {
+				sources[source] = fetched
+			}
+		}
+	}
 }

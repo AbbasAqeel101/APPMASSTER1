@@ -123,12 +123,15 @@ struct FeatherApp: App {
 					AppUpdateAlert.shared.check()
 				}
 				ServerCertUpdater.refreshIfNeeded()
+				LiveCatalog.shared.start()
 				await AppNotificationCenter.shared.refresh()
 			}
 			.onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
 				Task { await AppNotificationCenter.shared.refresh() }
 				ServerCertUpdater.refreshIfNeeded()
 				AppUpdateAlert.shared.check()
+				LiveCatalog.shared.start()
+				LiveCatalog.shared.pollNow()
 			}
 			// dear god help me
 			.onAppear {
@@ -163,7 +166,18 @@ struct FeatherApp: App {
 			let now = Date().timeIntervalSince1970
 			if now - UserDefaults.standard.double(forKey: requestKey) < 10 { return }
 			UserDefaults.standard.set(now, forKey: requestKey)
-			AppUpdateRequest.run(bundle: bundle, requestKey: requestKey)
+			// what the in-app sheet already showed (name / version / icon): lets the iOS prompt open at once
+			let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+			func hintValue(_ key: String) -> String? {
+				let value = items.first(where: { $0.name == key })?.value?.trimmingCharacters(in: .whitespacesAndNewlines)
+				return (value?.isEmpty ?? true) ? nil : value
+			}
+			var hint: AppUpdateRequest.Hint?
+			if let name = hintValue("n") {
+				let icon = hintValue("i").flatMap { $0.lowercased().hasPrefix("https://") ? $0 : nil }
+				hint = AppUpdateRequest.Hint(name: String(name.prefix(80)), version: hintValue("v").map { String($0.prefix(40)) }, icon: icon)
+			}
+			AppUpdateRequest.run(bundle: bundle, requestKey: requestKey, hint: hint)
 			return
 		}
 
@@ -632,9 +646,31 @@ enum AppUpdateRequest {
 		let icon: String?
 	}
 
-	static func run(bundle: String, requestKey: String? = nil) {
+	/// Display data sent by the in-app sheet (never used to pick the IPA: that always comes from the store's feed).
+	struct Hint {
+		let name: String
+		let version: String?
+		let icon: String?
+	}
+
+	static func run(bundle: String, requestKey: String? = nil, hint: Hint? = nil) {
 		// show something right away: the person came from another app and is waiting
 		OneTapInstaller.shared.showChecking()
+
+		// The iOS "wants to install" prompt only needs the app's name / version / icon: with the hint it
+		// opens NOW, while the IPA address is being resolved and the download is starting underneath
+		// (the local install server holds the IPA request until the signed app is ready).
+		var promptOpened = false
+		if let hint, OneTapInstaller.shared.begin(name: hint.name) {
+			OneTapInstaller.shared.setReturnBundle(bundle)
+			OneTapInstaller.shared.presentEarlyPrompt(
+				name: hint.name,
+				identifier: bundle,
+				version: hint.version,
+				iconURL: hint.icon
+			)
+			promptOpened = true
+		}
 
 		_fetchLatest(bundle: bundle) { latest in
 			guard
@@ -651,7 +687,7 @@ enum AppUpdateRequest {
 			DispatchQueue.main.async {
 				// an old finished / failed download of the same IPA must not be reused
 				DownloadManager.shared.discardStaleDownloads(for: ipaURL)
-				let autoInstall = OneTapInstaller.shared.begin(name: name)
+				let autoInstall = promptOpened ? true : OneTapInstaller.shared.begin(name: name)
 				_ = DownloadManager.shared.startDownload(
 					from: ipaURL,
 					id: "update.\(bundle).\(ipaURL.absoluteString)",
@@ -659,7 +695,7 @@ enum AppUpdateRequest {
 					autoInstall: autoInstall,
 					displayName: name
 				)
-				if autoInstall {
+				if autoInstall && !promptOpened {
 					// after the iOS prompt is accepted the store brings the person back to this app
 					OneTapInstaller.shared.setReturnBundle(bundle)
 					OneTapInstaller.shared.presentEarlyPrompt(

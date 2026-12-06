@@ -359,7 +359,14 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 	[self setInstalling:YES];
 
 	// the store does the work with the subscriber's own certificate
-	NSString *link = [NSString stringWithFormat:@"%@://update/%@", AMU_SCHEME, AMUEncode(self.bundleId)];
+	// the name / version / icon the sheet already shows travel with the link: the store opens the
+	// iOS install prompt immediately and resolves the IPA address in parallel (display data only)
+	NSMutableString *link = [NSMutableString stringWithFormat:@"%@://update/%@", AMU_SCHEME, AMUEncode(self.bundleId)];
+	NSMutableArray<NSString *> *hints = [NSMutableArray array];
+	if (self.appName.length) [hints addObject:[NSString stringWithFormat:@"n=%@", AMUEncode(self.appName)]];
+	if (self.latestVersion.length) [hints addObject:[NSString stringWithFormat:@"v=%@", AMUEncode(self.latestVersion)]];
+	if (self.iconURL.length) [hints addObject:[NSString stringWithFormat:@"i=%@", AMUEncode(self.iconURL)]];
+	if (hints.count) [link appendFormat:@"?%@", [hints componentsJoinedByString:@"&"]];
 	NSURL *url = [NSURL URLWithString:link];
 
 	__weak AMUViewController *weakSelf = self;

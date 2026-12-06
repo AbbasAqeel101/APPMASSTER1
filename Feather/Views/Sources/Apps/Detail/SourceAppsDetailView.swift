@@ -211,7 +211,25 @@ extension SourceAppsDetailView {
 	@ViewBuilder
 	private func _header() -> some View {
 		ZStack {
-			if let iconURL = app.iconURL ?? source.currentIconURL {
+			if let heroURL = app.heroURL {
+				// the app's own App Store background; a soft copy of it fills the space around it
+				LazyImage(url: heroURL) { state in
+					if let image = state.image {
+						ZStack {
+							image.resizable()
+								.aspectRatio(contentMode: .fill)
+								.blur(radius: 26)
+								.opacity(0.9)
+							image.resizable()
+								.aspectRatio(contentMode: .fit)
+						}
+						.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+						.clipped()
+					} else {
+						standardHeader
+					}
+				}
+			} else if let iconURL = app.iconURL ?? source.currentIconURL {
 				LazyImage(url: iconURL) { state in
 					if let image = state.image {
 						image.resizable()
