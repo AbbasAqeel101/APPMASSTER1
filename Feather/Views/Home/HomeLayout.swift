@@ -35,11 +35,22 @@ struct HomeLayoutSlide: Codable, Hashable {
 	var app: HomeLayoutApp?
 }
 
+/// One card of a "bundle" section (App Store style): a picture / video, texts and several apps.
+struct HomeLayoutCard: Codable, Hashable {
+	var media_type: String?
+	var media_url: String?
+	var label: String?
+	var title: String?
+	var subtitle: String?
+	var apps: [HomeLayoutApp]?
+}
+
 struct HomeLayoutBlock: Codable, Identifiable, Hashable {
 	var id: String
 	var kind: String
 	var title: String?
 	var slides: [HomeLayoutSlide]?
+	var cards: [HomeLayoutCard]?
 	var apps: [HomeLayoutApp]?
 }
 
@@ -331,7 +342,6 @@ private struct HomeSlideCard: View {
 	var body: some View {
 		Color.black
 			.overlay { _media }
-			.overlay(alignment: .bottom) { _fog }
 			.overlay(alignment: .bottom) { _texts }
 			.frame(height: 500)
 			.clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
@@ -371,7 +381,6 @@ private struct HomeSlideCard: View {
 				endPoint: .bottom
 			)
 		}
-		.frame(height: 250)
 		.environment(\.colorScheme, .dark)
 		.allowsHitTesting(false)
 	}
@@ -399,14 +408,15 @@ private struct HomeSlideCard: View {
 				Text(title)
 					.font(AppFont.title2.bold())
 					.foregroundStyle(.white)
-					.lineLimit(3)
+					.fixedSize(horizontal: false, vertical: true)
 					.multilineTextAlignment(.leading)
 			}
 			if let subtitle = slide.subtitle, !subtitle.isEmpty {
+				// the whole description (it used to be cut after two lines)
 				Text(subtitle)
 					.font(AppFont.subheadline)
 					.foregroundStyle(.white.opacity(0.75))
-					.lineLimit(2)
+					.fixedSize(horizontal: false, vertical: true)
 					.multilineTextAlignment(.leading)
 			}
 		}
@@ -414,6 +424,8 @@ private struct HomeSlideCard: View {
 		.padding(.leading, 18)
 		.padding(.trailing, hasButton ? 110 : 18)
 		.padding(.bottom, 18)
+		.padding(.top, 110)
+		.background(alignment: .bottom) { _fog }
 		.allowsHitTesting(false)
 	}
 }
@@ -427,10 +439,23 @@ private struct HomeSlideDownloadButton: View {
 	@ObservedObject private var downloadManager = DownloadManager.shared
 	@State private var _progress: Double = 0
 	@State private var _cancellable: AnyCancellable?
+	/// AppMaster: quiet one-tap install (no ring while it downloads, a check mark when it is done)
+	@State private var _trackedAuto: Download?
+	@State private var _showDone = false
 
 	var body: some View {
 		ZStack {
-			if let current = downloadManager.getDownload(by: app.currentUniqueId) {
+			if let quiet = downloadManager.getDownload(by: app.currentUniqueId), quiet.autoInstall {
+				Text(.localized("Get"))
+					.font(AppFont.subheadline.weight(.bold))
+					.foregroundStyle(.white)
+					.lineLimit(1)
+					.padding(.horizontal, 20)
+					.padding(.vertical, 9)
+					.background(.ultraThinMaterial, in: Capsule())
+					.opacity(0.4)
+					.allowsHitTesting(false)
+			} else if let current = downloadManager.getDownload(by: app.currentUniqueId) {
 				ZStack {
 					Circle()
 						.stroke(Color.white.opacity(0.25), lineWidth: 2.6)
@@ -452,11 +477,17 @@ private struct HomeSlideDownloadButton: View {
 						downloadManager.cancelDownload(current)
 					}
 				}
+			} else if _showDone {
+				Image(systemName: "checkmark")
+					.font(.system(size: 16, weight: .bold))
+					.foregroundStyle(.white)
+					.frame(width: 46, height: 46)
+					.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
 			} else {
 				Button {
 					_start()
 				} label: {
-					Text(.localized("Install"))
+					Text(.localized("Get"))
 						.font(AppFont.subheadline.weight(.bold))
 						.foregroundStyle(.white)
 						.lineLimit(1)
@@ -490,7 +521,8 @@ private struct HomeSlideDownloadButton: View {
 			OneTapInstaller.shared.presentEarlyPrompt(
 				name: app.currentName,
 				identifier: app.id,
-				version: app.currentVersion
+				version: app.currentVersion,
+				iconURL: app.iconURL?.absoluteString
 			)
 		}
 	}
@@ -499,8 +531,17 @@ private struct HomeSlideDownloadButton: View {
 		_cancellable?.cancel()
 		guard let download = downloadManager.getDownload(by: app.currentUniqueId) else {
 			_progress = 0
+			// the quiet download ended with an imported app (not cancelled / failed): check mark
+			if let tracked = _trackedAuto {
+				_trackedAuto = nil
+				if tracked.importedUUID != nil {
+					_showDone = true
+					DispatchQueue.main.asyncAfter(deadline: .now() + 4) { _showDone = false }
+				}
+			}
 			return
 		}
+		if download.autoInstall { _trackedAuto = download }
 		_progress = download.overallProgress
 		_cancellable = Publishers.CombineLatest(download.$progress, download.$unpackageProgress)
 			.sink { _, _ in
@@ -834,6 +875,158 @@ struct HomeListsSection: View {
 			}
 		} else {
 			Image("App_Unknown").appIconStyle(size: 56)
+		}
+	}
+}
+
+// MARK: - Bundles ("حزمة التطبيقات"): App Store style cards with several apps
+struct HomeBundlesSection: View {
+	let block: HomeLayoutBlock
+	let repo: ASRepository
+	let sourceURL: URL?
+
+	private var _cards: [HomeLayoutCard] { block.cards ?? [] }
+
+	var body: some View {
+		let index = HomeLayoutIndex(repo)
+		VStack(alignment: .leading, spacing: 16) {
+			if let title = block.title, !title.isEmpty {
+				Text(title)
+					.font(AppFont.title2.bold())
+					.padding(.horizontal)
+			}
+
+			ForEach(Array(_cards.enumerated()), id: \.offset) { _, card in
+				HomeBundleCard(card: card, index: index, repo: repo, sourceURL: sourceURL)
+					.padding(.horizontal)
+			}
+		}
+	}
+}
+
+private struct HomeBundleCard: View {
+	let card: HomeLayoutCard
+	let index: HomeLayoutIndex
+	let repo: ASRepository
+	let sourceURL: URL?
+
+	@State private var _visible = false
+
+	private var _mediaURL: URL? {
+		guard let raw = card.media_url else { return nil }
+		return URL(string: raw)
+	}
+
+	var body: some View {
+		Color.black
+			.overlay { _media }
+			.overlay(alignment: .top) { _topHaze }
+			.overlay(alignment: .top) { _texts }
+			.overlay(alignment: .bottom) { _appsStrip }
+			.frame(height: 430)
+			.clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+			.onAppear { _visible = true }
+			.onDisappear { _visible = false }
+	}
+
+	@ViewBuilder
+	private var _media: some View {
+		GeometryReader { proxy in
+			Group {
+				if let url = _mediaURL {
+					switch card.media_type {
+					case "video":
+						LoopingVideoView(url: url, isPlaying: _visible)
+					case "gif":
+						GIFView(url: url)
+					default:
+						HomeFitImage(url: url)
+					}
+				}
+			}
+			.frame(width: proxy.size.width, height: proxy.size.height)
+			.clipped()
+		}
+	}
+
+	/// soft dark haze behind the texts at the top
+	private var _topHaze: some View {
+		LinearGradient(
+			colors: [Color.black.opacity(0.55), .clear],
+			startPoint: .top,
+			endPoint: .bottom
+		)
+		.frame(height: 190)
+		.allowsHitTesting(false)
+	}
+
+	private var _texts: some View {
+		VStack(alignment: .leading, spacing: 5) {
+			if let label = card.label, !label.isEmpty {
+				Text(label)
+					.font(AppFont.subheadline.weight(.semibold))
+					.foregroundStyle(.white.opacity(0.78))
+			}
+			if let title = card.title, !title.isEmpty {
+				Text(title)
+					.font(.system(size: 30, weight: .bold))
+					.foregroundStyle(.white)
+					.fixedSize(horizontal: false, vertical: true)
+			}
+			if let subtitle = card.subtitle, !subtitle.isEmpty {
+				Text(subtitle)
+					.font(AppFont.subheadline)
+					.foregroundStyle(.white.opacity(0.8))
+					.fixedSize(horizontal: false, vertical: true)
+			}
+		}
+		.multilineTextAlignment(.leading)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.padding(.horizontal, 20)
+		.padding(.top, 20)
+		.allowsHitTesting(false)
+	}
+
+	/// the apps of the bundle on a frosted strip at the bottom (tap one to open it)
+	private var _appsStrip: some View {
+		ScrollView(.horizontal, showsIndicators: false) {
+			HStack(spacing: 16) {
+				ForEach(Array((card.apps ?? []).enumerated()), id: \.offset) { _, app in
+					_appIcon(app)
+				}
+			}
+			.padding(.horizontal, 20)
+			.frame(minWidth: UIScreen.main.bounds.width - 32, alignment: .center)
+		}
+		.frame(height: 98)
+		.background(.ultraThinMaterial)
+		.environment(\.colorScheme, .dark)
+	}
+
+	@ViewBuilder
+	private func _appIcon(_ app: HomeLayoutApp) -> some View {
+		let icon = Group {
+			if let raw = app.icon, let url = URL(string: raw) {
+				LazyImage(url: url) { state in
+					if let image = state.image {
+						image.appIconStyle(size: 62)
+					} else {
+						Image("App_Unknown").appIconStyle(size: 62)
+					}
+				}
+			} else {
+				Image("App_Unknown").appIconStyle(size: 62)
+			}
+		}
+		if let resolved = index.resolve(app) {
+			NavigationLink {
+				SourceAppsDetailView(sourceURL: sourceURL, source: repo, app: resolved)
+			} label: {
+				icon
+			}
+			.buttonStyle(.plain)
+		} else {
+			icon
 		}
 	}
 }

@@ -36,7 +36,7 @@ struct SourceAppsDetailView: View {
 			}
 			
 			VStack(alignment: .leading, spacing: 10) {
-				HStack(alignment: .center, spacing: 14) {
+				HStack(alignment: .top, spacing: 14) {
 					if let iconURL = app.iconURL {
 						LazyImage(url: iconURL) { state in
 							if let image = state.image {
@@ -49,19 +49,22 @@ struct SourceAppsDetailView: View {
 						standardIcon
 					}
 
-					Spacer(minLength: 0)
+					// name beside the icon, the blue "Get" button right under it (press and hold: Customize)
+					VStack(alignment: .leading, spacing: 4) {
+						Text(app.currentName)
+							.font(AppFont.title2.bold())
+							.foregroundColor(.primary)
+							.lineLimit(2)
+							.frame(maxWidth: .infinity, alignment: .leading)
 
-					DownloadButtonView(sourceURL: sourceURL, source: source, app: app, large: true)
+						_versionLine()
+
+						Spacer(minLength: 6)
+
+						DownloadButtonView(sourceURL: sourceURL, source: source, app: app, large: true, appStoreStyle: true)
+					}
+					.frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
 				}
-
-				// name under the icon, then the version line
-				Text(app.currentName)
-					.font(AppFont.title2)
-					.foregroundColor(.primary)
-					.lineLimit(2)
-					.frame(maxWidth: .infinity, alignment: .leading)
-
-				_versionLine()
 
 				Divider()
 				_infoStrip()
@@ -245,10 +248,15 @@ extension SourceAppsDetailView {
 
 	private func _t(_ ar: String, _ en: String) -> String { _isArabic ? ar : en }
 
+	/// One cell of the info row: a small caption on top, a big value, a small line under it
+	/// (exactly like the App Store: "4.5" with its stars, "+13" with its age note...).
 	private struct InfoCellData: Identifiable {
 		let id = UUID()
-		let value: String
-		let icon: String
+		let label: String
+		var value: String = ""
+		var symbol: String? = nil
+		var caption: String = ""
+		var stars: Double? = nil
 	}
 
 	private func _genreName(_ genre: String) -> String {
@@ -277,24 +285,25 @@ extension SourceAppsDetailView {
 	private func _infoCells() -> [InfoCellData] {
 		var cells: [InfoCellData] = []
 
-		// downloads
-		let downloads = app.downloads ?? 0
-		cells.append(InfoCellData(
-			value: Self._latinNumber(downloads),
-			icon: "arrow.down.square"
-		))
-
-		// file size
-		if let bytes = app.size ?? app.currentAppVersion?.size.map({ Int64($0) }), bytes > 0 {
-			cells.append(InfoCellData(
-				value: "~" + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file),
-				icon: "shippingbox"
-			))
+		// rating
+		if let rating = app.rating, rating > 0 {
+			var label = _t("التقييم", "Rating")
+			if let count = app.ratingCount, count > 0 {
+				label = count >= 1000
+					? Self._latinNumber(Int((Double(count) / 1000).rounded())) + _t(" ألف تقييم", "K Ratings")
+					: Self._latinNumber(count) + _t(" تقييم", " Ratings")
+			}
+			cells.append(InfoCellData(label: label, value: String(format: "%.1f", rating), stars: rating))
 		}
 
-		// supported system
-		if let minOS = app.currentAppVersion?.minOSVersion {
-			cells.append(InfoCellData(value: "iOS \(minOS.description)+", icon: "iphone"))
+		// age
+		if let age = app.ageRating, !age.isEmpty {
+			let digits = age.filter(\.isNumber)
+			cells.append(InfoCellData(
+				label: _t("التصنيف العمري", "Age"),
+				value: digits.isEmpty ? age : "+" + digits,
+				caption: _t("سنة", "Years Old")
+			))
 		}
 
 		// category
@@ -304,24 +313,35 @@ extension SourceAppsDetailView {
 			return nil
 		}()
 		if let categoryName {
-			cells.append(InfoCellData(value: categoryName, icon: "square.grid.2x2"))
+			cells.append(InfoCellData(label: _t("الفئة", "Category"), symbol: "square.grid.2x2", caption: categoryName))
 		}
 
-		// age
-		if let age = app.ageRating, !age.isEmpty {
-			let digits = age.filter(\.isNumber)
-			cells.append(InfoCellData(value: digits.isEmpty ? age : "+" + digits, icon: "person.2"))
+		// downloads
+		let downloads = app.downloads ?? 0
+		cells.append(InfoCellData(
+			label: _t("التنزيلات", "Downloads"),
+			value: Self._latinNumber(downloads),
+			caption: _t("مرة", "Times")
+		))
+
+		// file size ("195.2" over "MB")
+		if let bytes = app.size ?? app.currentAppVersion?.size.map({ Int64($0) }), bytes > 0 {
+			let text = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+			let parts = text.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+			cells.append(InfoCellData(
+				label: _t("الحجم", "Size"),
+				value: parts.first ?? text,
+				caption: parts.count > 1 ? parts.dropFirst().joined(separator: " ") : ""
+			))
 		}
 
-		// rating
-		if let rating = app.rating, rating > 0 {
-			var text = String(format: "%.1f", rating)
-			if let count = app.ratingCount, count > 0 {
-				text += count >= 1000
-					? " (" + String(format: "%.0f", Double(count) / 1000) + _t(" ألف", "K") + ")"
-					: " (\(count))"
-			}
-			cells.append(InfoCellData(value: text, icon: "star.fill"))
+		// supported system
+		if let minOS = app.currentAppVersion?.minOSVersion {
+			cells.append(InfoCellData(
+				label: _t("يتطلب", "Requires"),
+				value: minOS.description + "+",
+				caption: "iOS"
+			))
 		}
 
 		return cells
@@ -336,11 +356,14 @@ extension SourceAppsDetailView {
 					ForEach(Array(cells.enumerated()), id: \.element.id) { index, cell in
 						_infoCell(cell)
 						if index < cells.count - 1 {
-							Divider().frame(height: 14)
+							Rectangle()
+								.fill(Color.secondary.opacity(0.28))
+								.frame(width: 1, height: 46)
 						}
 					}
 				}
 				.padding(.horizontal, 16)
+				.padding(.vertical, 6)
 			}
 			.padding(.horizontal, -16)
 		}
@@ -348,16 +371,45 @@ extension SourceAppsDetailView {
 
 	@ViewBuilder
 	private func _infoCell(_ cell: InfoCellData) -> some View {
-		HStack(spacing: 5) {
-			Text(cell.value)
-				.font(AppFont.caption)
+		VStack(spacing: 5) {
+			Text(cell.label)
+				.font(AppFont.caption.weight(.semibold))
+				.foregroundStyle(.secondary)
 				.lineLimit(1)
-			Image(systemName: cell.icon)
-				.font(.system(size: 11, weight: .regular))
+
+			if let symbol = cell.symbol {
+				Image(systemName: symbol)
+					.font(.system(size: 22, weight: .semibold))
+					.foregroundStyle(.secondary)
+					.frame(height: 26)
+			} else {
+				Text(cell.value)
+					.font(.system(size: 22, weight: .bold))
+					.foregroundStyle(.secondary)
+					.lineLimit(1)
+					.minimumScaleFactor(0.7)
+					.frame(height: 26)
+			}
+
+			if let stars = cell.stars {
+				HStack(spacing: 1) {
+					ForEach(0..<5, id: \.self) { index in
+						Image(systemName: Double(index) + 0.75 <= stars ? "star.fill" : (Double(index) + 0.25 < stars ? "star.leadinghalf.filled" : "star"))
+							.font(.system(size: 10))
+					}
+				}
+				.foregroundStyle(.secondary)
+				.frame(height: 14)
+			} else {
+				Text(cell.caption)
+					.font(AppFont.caption)
+					.foregroundStyle(.secondary)
+					.lineLimit(1)
+					.frame(height: 14)
+			}
 		}
-		.foregroundStyle(.secondary)
+		.frame(minWidth: 96)
 		.padding(.horizontal, 12)
-		.padding(.vertical, 2)
 	}
 
 	/// "تحديث جديد" for the first week, then "قبل أسبوع" / "قبل أسبوعين" / "قبل 3 أسابيع", then months, then years.

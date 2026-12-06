@@ -90,6 +90,7 @@ final class TweaksLibrary: ObservableObject {
 		if let data = try? JSONSerialization.data(withJSONObject: array) {
 			UserDefaults.standard.set(data, forKey: Self.cacheKey)
 		}
+		prefetch()
 	}
 
 	/// The dashboard stores JSON text; a jsonb column would hand back the array itself.
@@ -120,9 +121,75 @@ final class TweaksLibrary: ObservableObject {
 	}
 
 	// MARK: Download
-	/// Downloads the file into a fresh temporary folder (named like the tweak) and returns it.
+	/// Every modification is downloaded ONCE in the background (right after the list loads) and kept
+	/// in the caches folder, so picking one in Customize copies a local file: instant.
+	private static var _cacheRoot: URL {
+		FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+			.appendingPathComponent("TweakCache", isDirectory: true)
+	}
+
+	/// Stable (does not change between launches) short hash of the file address, so an updated
+	/// upload (new address) is downloaded again.
+	private static func _stableHash(_ text: String) -> String {
+		var hash: UInt64 = 0xcbf29ce484222325
+		for byte in text.utf8 {
+			hash ^= UInt64(byte)
+			hash = hash &* 0x100000001b3
+		}
+		return String(hash, radix: 16)
+	}
+
+	private static func _cachedFile(for tweak: StoreTweak) -> URL {
+		_cacheRoot
+			.appendingPathComponent("\(tweak.id)-\(_stableHash(tweak.url.absoluteString))", isDirectory: true)
+			.appendingPathComponent(tweak.fileName)
+	}
+
+	/// Downloads the tweak into the cache (does nothing when it is already there).
+	private static func _fillCache(_ tweak: StoreTweak) async {
+		let file = _cachedFile(for: tweak)
+		if FileManager.default.fileExists(atPath: file.path) { return }
+		guard let result = try? await URLSession.shared.download(from: tweak.url) else { return }
+		let temp = result.0
+		if let http = result.1 as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+			try? FileManager.default.removeItem(at: temp)
+			return
+		}
+		try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+		if (try? FileManager.default.moveItem(at: temp, to: file)) == nil {
+			try? FileManager.default.removeItem(at: temp)
+		}
+	}
+
+	/// Downloads what is missing and deletes the cached files of removed / replaced modifications.
+	func prefetch() {
+		let current = items
+		Task.detached(priority: .utility) {
+			for tweak in current { await Self._fillCache(tweak) }
+
+			let keep = Set(current.map { Self._cachedFile(for: $0).deletingLastPathComponent().lastPathComponent })
+			let folders = (try? FileManager.default.contentsOfDirectory(at: Self._cacheRoot, includingPropertiesForKeys: nil)) ?? []
+			for folder in folders where !keep.contains(folder.lastPathComponent) {
+				try? FileManager.default.removeItem(at: folder)
+			}
+		}
+	}
+
+	/// Returns the file in a fresh temporary folder (named like the tweak). Comes from the cache
+	/// when it is there; otherwise it is downloaded now (and kept for next time).
 	@MainActor
 	func download(_ tweak: StoreTweak) async throws -> URL {
+		let directory = FileManager.default.temporaryDirectory
+			.appendingPathComponent("TweakDL_\(UUID().uuidString)", isDirectory: true)
+		let destination = directory.appendingPathComponent(tweak.fileName)
+
+		let cached = Self._cachedFile(for: tweak)
+		if FileManager.default.fileExists(atPath: cached.path) {
+			try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+			try FileManager.default.copyItem(at: cached, to: destination)
+			return destination
+		}
+
 		busy.insert(tweak.id)
 		defer { busy.remove(tweak.id) }
 
@@ -131,10 +198,10 @@ final class TweaksLibrary: ObservableObject {
 			throw URLError(.badServerResponse)
 		}
 
-		let directory = FileManager.default.temporaryDirectory
-			.appendingPathComponent("TweakDL_\(UUID().uuidString)", isDirectory: true)
 		try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-		let destination = directory.appendingPathComponent(tweak.fileName)
+		// keep a copy for next time, then hand the file over
+		try? FileManager.default.createDirectory(at: cached.deletingLastPathComponent(), withIntermediateDirectories: true)
+		try? FileManager.default.copyItem(at: temp, to: cached)
 		try FileManager.default.moveItem(at: temp, to: destination)
 		return destination
 	}
@@ -219,5 +286,39 @@ struct TweakDescriptionText: View {
 			guard _isCut || _expanded else { return }
 			withAnimation { _expanded.toggle() }
 		}
+	}
+}
+
+// MARK: - File icon (the same look as an "exec" file in the Files app)
+struct ExecFileIcon: View {
+	var size: CGFloat = 38
+
+	var body: some View {
+		ZStack(alignment: .topLeading) {
+			RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+				.fill(LinearGradient(
+					colors: [Color(white: 0.17), Color(white: 0.06)],
+					startPoint: .top,
+					endPoint: .bottom
+				))
+			RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+				.strokeBorder(
+					LinearGradient(
+						colors: [Color.white.opacity(0.32), Color.white.opacity(0.04)],
+						startPoint: .top,
+						endPoint: .bottom
+					),
+					lineWidth: 0.8
+				)
+			Text(verbatim: "exec")
+				.font(.system(size: size * 0.27, weight: .semibold, design: .monospaced))
+				.tracking(0.6)
+				.foregroundStyle(Color(red: 0.19, green: 0.82, blue: 0.35))
+				.padding(.top, size * 0.2)
+				.padding(.leading, size * 0.13)
+		}
+		.frame(width: size, height: size)
+		// the Latin word keeps the same place in the Arabic layout
+		.environment(\.layoutDirection, .leftToRight)
 	}
 }

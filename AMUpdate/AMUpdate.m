@@ -20,6 +20,9 @@
 #import <Foundation/Foundation.h>
 
 #define AMU_FEED     @"https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/app-catalog-feed"
+// v43: newest version of ONE app straight from the table (no cache). The feed above is cached for
+// up to 5 minutes on the server, so it is only used as a fallback now.
+#define AMU_LATEST   @"https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/app-latest"
 #define AMU_SCHEME   @"appmaster"
 #define AMU_SETTINGS @"https://seemtaruyoixqdfdqwfv.supabase.co/rest/v1/app_settings?key=eq.update_alert&select=value"
 #define AMU_ANON     @"sb_publishable_9_H2pUoJ1HTBhYnBR2bsRA_fR0L66s3"
@@ -420,7 +423,7 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 	                                             name:UIApplicationDidBecomeActiveNotification
 	                                           object:nil];
 	// periodic check while the app stays open (the dashboard may publish a new version at any time)
-	[NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer *timer) {
+	[NSTimer scheduledTimerWithTimeInterval:45 repeats:YES block:^(NSTimer *timer) {
 		if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) [self check];
 	}];
 	// the dylib is loaded early; if the app is already active by now, check once
@@ -440,7 +443,7 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 - (void)check {
 	if (_busy || _window) return;
 	NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
-	if (now - _lastCheck < 120) return;
+	if (now - _lastCheck < 20) return;
 
 	NSString *bundleId = [NSBundle mainBundle].bundleIdentifier;
 	NSString *current = AMUCurrentVersion();
@@ -449,6 +452,37 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 	_busy = YES;
 	_lastCheck = now;
 
+	// 1) fresh answer straight from the dashboard's table (what the admin approved / uploaded)
+	NSString *link = [NSString stringWithFormat:@"%@?bundle=%@&t=%.0f", AMU_LATEST, AMUEncode(bundleId), now];
+	__weak AMUController *weakSelf = self;
+	AMUGet([NSURL URLWithString:link], @{ @"Accept": @"application/json" }, ^(id json) {
+		AMUController *strongSelf = weakSelf;
+		if (!strongSelf) return;
+
+		if ([json isKindOfClass:[NSDictionary class]] && ((NSDictionary *)json)[@"found"] != nil) {
+			NSDictionary *answer = json;
+			NSString *version = AMUString(answer[@"version"]);
+			if (!AMUBool(answer[@"found"], NO) || !AMUIsNewer(version, current)) {
+				strongSelf->_busy = NO;
+				return;
+			}
+			NSDictionary *latest = @{ @"version": version,
+			                          @"name": AMUString(answer[@"name"]),
+			                          @"icon": AMUString(answer[@"iconURL"]),
+			                          @"notes": @"" };
+			id alert = answer[@"alert"];
+			BOOL hasAlert = [alert isKindOfClass:[NSString class]] || [alert isKindOfClass:[NSDictionary class]];
+			id settings = hasAlert ? @[ @{ @"value": alert } ] : @[];
+			[strongSelf handleLatest:latest settingsJSON:settings bundleId:bundleId current:current];
+			return;
+		}
+
+		// 2) the fresh endpoint did not answer: fall back to the (cached) store feed
+		[strongSelf checkFeedForBundle:bundleId current:current];
+	});
+}
+
+- (void)checkFeedForBundle:(NSString *)bundleId current:(NSString *)current {
 	__weak AMUController *weakSelf = self;
 	AMUGet([NSURL URLWithString:AMU_FEED], @{ @"Accept": @"application/json" }, ^(id json) {
 		AMUController *strongSelf = weakSelf;

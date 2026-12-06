@@ -620,39 +620,34 @@ struct AppUpdateSheet: View {
 /// Starts the normal one-tap flow for an app of the store feed (download -> sign -> install prompt).
 /// The IPA address is always read from the store's own feed.
 enum AppUpdateRequest {
+	/// newest version of ONE app straight from the table (no cache) - what the dashboard just published
+	private static let latestURL = "https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/app-latest"
+	/// the store feed (cached for a few minutes on the server): only a fallback
 	private static let feedURL = URL(string: "https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/app-catalog-feed")!
+
+	private struct Latest {
+		let name: String
+		let link: String
+		let version: String?
+		let icon: String?
+	}
 
 	static func run(bundle: String, requestKey: String? = nil) {
 		// show something right away: the person came from another app and is waiting
 		OneTapInstaller.shared.showChecking()
-		let request = URLRequest(url: feedURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-		URLSession.shared.dataTask(with: request) { data, _, _ in
+
+		_fetchLatest(bundle: bundle) { latest in
 			guard
-				let data,
-				let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-				let apps = root["apps"] as? [[String: Any]],
-				let app = apps.first(where: {
-					($0["bundleIdentifier"] as? String)?.caseInsensitiveCompare(bundle) == .orderedSame
-				})
+				let latest,
+				latest.link.lowercased().hasPrefix("https://"),
+				let ipaURL = URL(string: latest.link)
 			else {
 				if let requestKey { UserDefaults.standard.removeObject(forKey: requestKey) }
 				DispatchQueue.main.async { OneTapInstaller.shared.fail(.localized("Couldn't find this app in the store.")) }
 				return
 			}
 
-			let latest = (app["versions"] as? [[String: Any]])?.first
-			let link = (latest?["downloadURL"] as? String) ?? (app["downloadURL"] as? String)
-			guard
-				let link,
-				link.lowercased().hasPrefix("https://"),
-				let ipaURL = URL(string: link)
-			else {
-				if let requestKey { UserDefaults.standard.removeObject(forKey: requestKey) }
-				DispatchQueue.main.async { OneTapInstaller.shared.fail(.localized("Couldn't find this app in the store.")) }
-				return
-			}
-
-			let name = (app["name"] as? String) ?? bundle
+			let name = latest.name
 			DispatchQueue.main.async {
 				// an old finished / failed download of the same IPA must not be reused
 				DownloadManager.shared.discardStaleDownloads(for: ipaURL)
@@ -670,10 +665,73 @@ enum AppUpdateRequest {
 					OneTapInstaller.shared.presentEarlyPrompt(
 						name: name,
 						identifier: bundle,
-						version: latest?["version"] as? String ?? app["version"] as? String
+						version: latest.version,
+						iconURL: latest.icon
 					)
 				}
 			}
+		}
+	}
+
+	private static func _fetchLatest(bundle: String, completion: @escaping (Latest?) -> Void) {
+		var components = URLComponents(string: latestURL)
+		components?.queryItems = [
+			URLQueryItem(name: "bundle", value: bundle),
+			URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970))),
+		]
+		guard let url = components?.url else {
+			_fetchFromFeed(bundle: bundle, completion: completion)
+			return
+		}
+
+		let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+		URLSession.shared.dataTask(with: request) { data, response, _ in
+			if
+				let data,
+				(response as? HTTPURLResponse)?.statusCode == 200,
+				let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+				(json["found"] as? Bool) == true,
+				let link = json["downloadURL"] as? String
+			{
+				completion(Latest(
+					name: (json["name"] as? String) ?? bundle,
+					link: link,
+					version: json["version"] as? String,
+					icon: json["iconURL"] as? String
+				))
+				return
+			}
+			// the fresh endpoint did not answer: use the cached feed
+			_fetchFromFeed(bundle: bundle, completion: completion)
+		}.resume()
+	}
+
+	private static func _fetchFromFeed(bundle: String, completion: @escaping (Latest?) -> Void) {
+		let request = URLRequest(url: feedURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+		URLSession.shared.dataTask(with: request) { data, _, _ in
+			guard
+				let data,
+				let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+				let apps = root["apps"] as? [[String: Any]],
+				let app = apps.first(where: {
+					($0["bundleIdentifier"] as? String)?.caseInsensitiveCompare(bundle) == .orderedSame
+				})
+			else {
+				completion(nil)
+				return
+			}
+
+			let newest = (app["versions"] as? [[String: Any]])?.first
+			guard let link = (newest?["downloadURL"] as? String) ?? (app["downloadURL"] as? String) else {
+				completion(nil)
+				return
+			}
+			completion(Latest(
+				name: (app["name"] as? String) ?? bundle,
+				link: link,
+				version: (newest?["version"] as? String) ?? (app["version"] as? String),
+				icon: app["iconURL"] as? String
+			))
 		}.resume()
 	}
 }

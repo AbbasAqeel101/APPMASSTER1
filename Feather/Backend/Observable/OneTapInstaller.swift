@@ -348,17 +348,41 @@ final class OneTapInstaller: ObservableObject {
 	private var _earlySigned: Signed?
 	private var _earlyFailed = false
 
+	/// Which early prompt is current. An older prompt that is still closing must not touch a newer one.
+	private var _earlyUUID: String?
+	private var _earlyIdentifier: String?
+	private var _earlyStartedAt = Date.distantPast
+
 	/// Opens the iOS "wants to install" prompt right away. The local install server holds the
 	/// IPA request until download + signing are done, so the person can accept the prompt and
 	/// leave the store; iOS then installs the app by itself.
-	func presentEarlyPrompt(name: String, identifier: String?, version: String?) {
+	func presentEarlyPrompt(name: String, identifier: String?, version: String?, iconURL: String? = nil) {
 		let defaults = UserDefaults.standard
 		guard defaults.object(forKey: "AppMaster.earlyPrompt") as? Bool ?? true else { return }
 		// only the default way of installing (iOS prompt through the local server)
 		guard defaults.integer(forKey: "Feather.installationMethod") == 0,
 			  defaults.integer(forKey: "Feather.serverMethod") == 0 else { return }
-		guard let identifier, !identifier.isEmpty, let version, !version.isEmpty else { return }
-		guard installApp == nil, !earlyActive, _canSign else { return }
+		guard let identifier, !identifier.isEmpty else { return }
+		// some feed entries carry no version: the manifest only needs something there
+		let manifestVersion = (version ?? "").isEmpty ? "1.0" : (version ?? "1.0")
+		guard _canSign else { return }
+
+		// a second tap on the same button a moment after the first one: keep the first prompt
+		if earlyActive, installApp != nil, _earlyIdentifier == identifier,
+		   Date().timeIntervalSince(_earlyStartedAt) < 3 {
+			return
+		}
+
+		// A finished / abandoned earlier prompt (e.g. the one of the previous install, which was
+		// never cleaned up) used to block this one silently: the app then only downloaded in the
+		// background and the iOS prompt did not show until the download was cancelled. A new tap on
+		// "Install" always starts a fresh prompt.
+		if earlyActive || installApp != nil {
+			stopWatchingPromptAnswer()
+			earlyActive = false
+			_earlySigned = nil
+			installApp = nil
+		}
 
 		// the prompt must show (and the manifest must carry) what the signed app will really be:
 		// the identifier / name / version typed on the Customize screen, the PPQ string, mappings...
@@ -373,18 +397,30 @@ final class OneTapInstaller: ObservableObject {
 		)
 		let finalIdentifier = (resolved.appIdentifier ?? "").isEmpty ? identifier : resolved.appIdentifier!
 		let finalName = (resolved.appName ?? "").isEmpty ? name : resolved.appName!
-		let finalVersion = (resolved.appVersion ?? "").isEmpty ? version : resolved.appVersion!
+		let finalVersion = (resolved.appVersion ?? "").isEmpty ? manifestVersion : resolved.appVersion!
 
+		let uuid = UUID().uuidString
+		_earlyUUID = uuid
+		_earlyIdentifier = identifier
+		_earlyStartedAt = Date()
 		_earlySigned = nil
 		_earlyFailed = false
 		earlyActive = true
-		installApp = AnyApp(base: PendingApp(name: finalName, version: finalVersion, identifier: finalIdentifier))
+		installApp = AnyApp(base: PendingApp(
+			name: finalName,
+			version: finalVersion,
+			identifier: finalIdentifier,
+			icon: iconURL,
+			uuid: uuid
+		))
 	}
 
 	/// Waits (up to 10 minutes) until the app is signed. nil = failed / cancelled.
 	@MainActor
-	func waitForEarlySigned() async -> Signed? {
+	func waitForEarlySigned(uuid: String?) async -> Signed? {
 		for _ in 0..<1200 {
+			// a newer prompt replaced this one: this waiter must not pick up the newer app
+			if let uuid, uuid != _earlyUUID { return nil }
 			if let signed = _earlySigned { return signed }
 			if _earlyFailed || !earlyActive { return nil }
 			try? await Task.sleep(nanoseconds: 500_000_000)
@@ -392,7 +428,10 @@ final class OneTapInstaller: ObservableObject {
 		return nil
 	}
 
-	func earlySheetClosed() {
+	/// The (hidden) install view of a prompt went away. Only the CURRENT prompt may reset the state:
+	/// when a new prompt replaced an old one, the old view disappears a moment later.
+	func earlySheetClosed(uuid: String?) {
+		guard let uuid, uuid == _earlyUUID else { return }
 		stopWatchingPromptAnswer()
 		guard earlyActive else { return }
 		earlyActive = false

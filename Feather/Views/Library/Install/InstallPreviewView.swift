@@ -41,7 +41,10 @@ struct InstallPreviewView: View {
 	
 	private func _close() {
 		if hidden {
-			OneTapInstaller.shared.installApp = nil
+			// a newer prompt may have replaced this one already: only clear our own
+			if OneTapInstaller.shared.installApp?.base.uuid == app.uuid {
+				OneTapInstaller.shared.installApp = nil
+			}
 		} else {
 			dismiss()
 		}
@@ -103,6 +106,12 @@ struct InstallPreviewView: View {
 					OneTapInstaller.shared.fail(String(describing: error))
 				}
 				
+				// the install is over: drop the hidden early session, so the next tap on "Install" starts
+				// a clean one (a leftover session used to stop the next prompt from showing)
+				if hidden, case .completed = newStatus {
+					DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { _close() }
+				}
+
 				switch newStatus {
 				case .completed, .broken(_):
 					OneTapInstaller.shared.installTransferFinished()
@@ -125,7 +134,7 @@ struct InstallPreviewView: View {
 		#endif
 		
 		.onDisappear {
-			OneTapInstaller.shared.earlySheetClosed()
+			OneTapInstaller.shared.earlySheetClosed(uuid: app.uuid)
 			progressTask?.cancel()
 			progressTask = nil
 			
@@ -168,8 +177,9 @@ struct InstallPreviewView: View {
 		// "Cancel" on the iOS prompt cancels the download as well
 		OneTapInstaller.shared.watchPromptAnswer(viewModel: viewModel)
 
+		let earlyUUID = app.uuid
 		Task.detached {
-			guard let signed = await OneTapInstaller.shared.waitForEarlySigned() else {
+			guard let signed = await OneTapInstaller.shared.waitForEarlySigned(uuid: earlyUUID) else {
 				await MainActor.run { _close() }
 				return
 			}

@@ -154,6 +154,8 @@ struct HomeView: View {
 		switch block.kind {
 		case "slides":
 			HomeSlidesSection(block: block, repo: repo, sourceURL: _companySource?.sourceURL)
+		case "bundles":
+			HomeBundlesSection(block: block, repo: repo, sourceURL: _companySource?.sourceURL)
 		case "marquee":
 			HomeMarqueeSection(block: block, repo: repo, sourceURL: _companySource?.sourceURL)
 		case "featured":

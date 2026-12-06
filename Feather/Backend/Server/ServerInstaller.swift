@@ -52,13 +52,17 @@ class ServerInstaller: Identifiable, ObservableObject {
 					"Content-Type": "text/xml",
 				], body: .init(data: installManifestData))
 			case displayImageSmallEndpoint.path:
+				// AppMaster: the icon of the app being installed (the placeholder on the Home Screen
+				// used to show the store's logo until the install finished)
+				let small = await self._appIconPNG(180) ?? self.displayImageSmallData
 				return Response(status: .ok, version: req.version, headers: [
 					"Content-Type": "image/png",
-				], body: .init(data: displayImageSmallData))
+				], body: .init(data: small))
 			case displayImageLargeEndpoint.path:
+				let large = await self._appIconPNG(512) ?? self.displayImageLargeData
 				return Response(status: .ok, version: req.version, headers: [
 					"Content-Type": "image/png",
-				], body: .init(data: displayImageLargeData))
+				], body: .init(data: large))
 			case payloadEndpoint.path:
 				// AppMaster-wait: the iOS install prompt can open before the app is signed.
 				self._updateStatus(.sendingPayload) // AppMaster-status: iOS asked for the IPA (prompt accepted)
@@ -95,6 +99,29 @@ class ServerInstaller: Identifiable, ObservableObject {
 		}
 	}
 	
+	// MARK: App icon for the install placeholder (AppMaster)
+
+	private let _iconStore = AppIconStore()
+
+	/// The icon of the app being installed as a square PNG, or nil (then the store logo is used).
+	private func _appIconPNG(_ size: CGFloat) async -> Data? {
+		let data = await _iconStore.load(app.icon)
+		guard let data, let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
+
+		let format = UIGraphicsImageRendererFormat()
+		format.scale = 1
+		let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format)
+		let result = renderer.image { ctx in
+			UIColor.black.setFill()
+			ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+			let scale = max(size / image.size.width, size / image.size.height)
+			let width = image.size.width * scale
+			let height = image.size.height * scale
+			image.draw(in: CGRect(x: (size - width) / 2, y: (size - height) / 2, width: width, height: height))
+		}
+		return result.pngData()
+	}
+
 	private func _shutdownServer() {
 		guard _needsShutdown else { return }
 		
@@ -115,5 +142,27 @@ class ServerInstaller: Identifiable, ObservableObject {
 	
 	func getIPFix() -> Bool {
 		UserDefaults.standard.bool(forKey: "Feather.ipFix")
+	}
+}
+
+// MARK: - Icon download (AppMaster)
+/// Downloads the app's icon once (the manifest asks for the small and the large image).
+private actor AppIconStore {
+	private var data: Data?
+	private var finished = false
+
+	func load(_ value: String?) async -> Data? {
+		if finished { return data }
+		var result: Data?
+		if let value, value.lowercased().hasPrefix("http"), let url = URL(string: value) {
+			let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 6)
+			if let response = try? await URLSession.shared.data(for: request),
+			   (response.1 as? HTTPURLResponse)?.statusCode == 200 {
+				result = response.0
+			}
+		}
+		data = result
+		finished = true
+		return result
 	}
 }

@@ -53,11 +53,17 @@ struct TweakLibraryRow: View {
 	@ObservedObject var library: TweaksLibrary
 
 	var body: some View {
-		HStack(alignment: .top, spacing: 12) {
-			VStack(alignment: .leading, spacing: 6) {
-				Text(tweak.name)
-					.font(AppFont.headline)
-					.lineLimit(2)
+		// the file icon sits beside the name, the description stays under them,
+		// and the download button is centred in the row
+		HStack(alignment: .center, spacing: 12) {
+			VStack(alignment: .leading, spacing: 8) {
+				HStack(spacing: 10) {
+					ExecFileIcon(size: 38)
+					Text(tweak.name)
+						.font(AppFont.headline)
+						.lineLimit(2)
+						.frame(maxWidth: .infinity, alignment: .leading)
+				}
 				if !tweak.details.isEmpty {
 					TweakDescriptionText(text: tweak.details)
 				}

@@ -134,7 +134,7 @@ extension SigningTweaksView {
 	
 	@ViewBuilder
 	private func _libraryRow(_ tweak: StoreTweak) -> some View {
-		HStack(alignment: .top, spacing: 12) {
+		HStack(alignment: .center, spacing: 12) {
 			Button {
 				_toggle(tweak)
 			} label: {
@@ -152,10 +152,14 @@ extension SigningTweaksView {
 			.buttonStyle(.plain)
 			.disabled(_library.busy.contains(tweak.id))
 			
-			VStack(alignment: .leading, spacing: 6) {
-				Text(tweak.name)
-					.font(AppFont.headline)
-					.lineLimit(2)
+			VStack(alignment: .leading, spacing: 8) {
+				HStack(spacing: 10) {
+					ExecFileIcon(size: 34)
+					Text(tweak.name)
+						.font(AppFont.headline)
+						.lineLimit(2)
+						.frame(maxWidth: .infinity, alignment: .leading)
+				}
 				if !tweak.details.isEmpty {
 					TweakDescriptionText(text: tweak.details)
 				}
