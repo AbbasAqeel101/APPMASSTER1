@@ -212,19 +212,13 @@ extension SourceAppsDetailView {
 	private func _header() -> some View {
 		ZStack {
 			if let heroURL = app.heroURL {
-				// the app's own App Store background; a soft copy of it fills the space around it
+				// the app's own App Store background: sharp, centre-cropped like the App Store
 				LazyImage(url: heroURL) { state in
 					if let image = state.image {
-						ZStack {
-							image.resizable()
-								.aspectRatio(contentMode: .fill)
-								.blur(radius: 26)
-								.opacity(0.9)
-							image.resizable()
-								.aspectRatio(contentMode: .fit)
-						}
-						.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-						.clipped()
+						image.resizable()
+							.aspectRatio(contentMode: .fill)
+							.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+							.clipped()
 					} else {
 						standardHeader
 					}
@@ -244,6 +238,14 @@ extension SourceAppsDetailView {
 				standardHeader
 			}
 			
+			if app.heroURL != nil {
+				LinearGradient(
+					gradient: Gradient(colors: [Color.black.opacity(0.45), Color.black.opacity(0)]),
+					startPoint: .top,
+					endPoint: UnitPoint(x: 0.5, y: 0.35)
+				)
+				.allowsHitTesting(false)
+			} else {
 			NBVariableBlurView()
 				.rotationEffect(.degrees(-180))
 				.overlay(
@@ -256,6 +258,7 @@ extension SourceAppsDetailView {
 						endPoint: .bottom
 					)
 				)
+			}
 		}
 	}
 	
