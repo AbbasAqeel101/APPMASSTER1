@@ -58,54 +58,76 @@ struct CatalogAppsView: View {
 		let entries = CompanyCatalog.entries(of: kind, from: all)
 		let baseCategories = CompanyCatalog.categories(of: kind, all: all, tab: entries)
 		let categories = _prefs.chips(for: kind, base: baseCategories)
-		let visible = _visible(from: entries, selected: _validSelection(categories))
+		let selected = _validSelection(categories)
+		let visible = _visible(from: entries, selected: selected)
 
 		NBNavigationView(_title, displayMode: .inline) {
-			List {
-				// App Store style banners above the apps (only on the "All" chip)
-				let banners = _banners.banners(for: kind)
-				if _validSelection(categories) == nil, !banners.isEmpty, let repository = all.first?.repository {
-					TabBannersSection(banners: banners, repo: repository, sourceURL: all.first?.sourceURL)
-						.listRowInsets(EdgeInsets())
-						.listRowSeparator(.hidden)
-						.listRowBackground(Color.clear)
-				}
+			ScrollView {
+				LazyVStack(alignment: .leading, spacing: 0) {
+					// big title like the App Store; it scrolls away with the page
+					Text(_title)
+						.font(.system(size: 34, weight: .bold))
+						.lineLimit(1)
+						.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+						.padding(.horizontal, 16)
 
-				ForEach(visible.prefix(_limit)) { entry in
-					CatalogRowView(entry: entry)
+					// the category chips (the ones added from the dashboard), above the banners
+					CatalogChipsBar(categories: categories, selection: $_selectedCategory)
+						.padding(.top, 6)
+
+					// App Store style banners (only on the \"All\" chip)
+					let banners = _banners.banners(for: kind)
+					if selected == nil, !banners.isEmpty, let repository = all.first?.repository {
+						TabBannersSection(banners: banners, repo: repository, sourceURL: all.first?.sourceURL)
+							.padding(.top, 14)
+							.padding(.bottom, 8)
+					}
+
+					ForEach(visible.prefix(_limit)) { entry in
+						VStack(spacing: 0) {
+							CatalogRowView(entry: entry)
+								.buttonStyle(.plain)
+								.padding(.horizontal, 16)
+								.padding(.vertical, 10)
+							Divider()
+								.padding(.leading, 86)
+						}
+					}
+					if visible.count > _limit {
+						Color.clear
+							.frame(height: 1)
+							.onAppear { _limit += 60 }
+					}
 				}
-				if visible.count > _limit {
-					Color.clear
-						.frame(height: 1)
-						.listRowSeparator(.hidden)
-						.onAppear { _limit += 60 }
-				}
+				.padding(.bottom, 24)
 			}
+			.background(AppTheme.background.ignoresSafeArea())
 			.onChange(of: _selectedCategory) { _ in _limit = 60 }
-			.listStyle(.plain)
-			// the category chips stay at the very top, like the App Store
-			.safeAreaInset(edge: .top, spacing: 0) {
-				CatalogChipsBar(categories: categories, selection: $_selectedCategory)
-					.background(.bar)
-			}
+			// no gray bar: the page is plain black like the App Store
+			.toolbar(.hidden, for: .navigationBar)
 			.overlay {
 				if visible.isEmpty {
 					_placeholder()
 				}
 			}
-			.toolbar {
-				ToolbarItem(placement: .topBarLeading) {
-					NotificationBellButton()
-				}
-				if kind == .apps {
-					ToolbarItem(placement: .topBarTrailing) {
+			// the bell and the download button stay where they are while the page scrolls
+			.overlay(alignment: .top) {
+				HStack(spacing: 10) {
+					if kind == .apps {
 						Button {
 							_isLibraryPresenting = true
 						} label: {
-							Image(systemName: "arrow.down.circle")
+							BrownCircleIcon(systemName: "arrow.down.circle")
 						}
+						.buttonStyle(.plain)
 					}
+					NotificationBellButton(circled: true)
+					Spacer(minLength: 0)
 				}
+				// always on the physical left side, whatever the language direction is
+				.environment(\.layoutDirection, .leftToRight)
+				.padding(.horizontal, 16)
+				.padding(.top, 4)
 			}
 			.sheet(isPresented: $_isLibraryPresenting) {
 				LibraryView()

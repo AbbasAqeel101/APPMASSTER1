@@ -288,10 +288,15 @@ struct HomeSlidesSection: View {
 	private func _pageView(slide: HomeLayoutSlide, isActive: Bool, index: HomeLayoutIndex) -> some View {
 		let resolved = index.resolve(slide.app)
 		if let resolved {
+			// the card opens the app page; the Get button inside it has its own tap
 			NavigationLink {
 				SourceAppsDetailView(sourceURL: sourceURL, source: repo, app: resolved)
 			} label: {
-				HomeSlideCard(slide: slide, isActive: isActive)
+				HomeSlideCard(
+					slide: slide,
+					isActive: isActive,
+					getButton: AnyView(DownloadButtonView(sourceURL: sourceURL, source: repo, app: resolved))
+				)
 			}
 			.buttonStyle(.plain)
 			.padding(.horizontal)
@@ -328,6 +333,9 @@ private struct HomeFitImage: View {
 private struct HomeSlideCard: View {
 	let slide: HomeLayoutSlide
 	let isActive: Bool
+	/// The "Get" button; it lives on the line of the small app icon + name, so the title and the
+	/// description keep their full width.
+	var getButton: AnyView? = nil
 
 	private var _mediaURL: URL? {
 		guard let raw = slide.media_url else { return nil }
@@ -397,6 +405,9 @@ private struct HomeSlideCard: View {
 						.font(AppFont.footnote.weight(.semibold))
 						.foregroundStyle(.white.opacity(0.8))
 						.lineLimit(1)
+						.allowsHitTesting(false)
+					Spacer(minLength: 8)
+					if let getButton { getButton }
 				}
 			}
 			if let title = slide.title, !title.isEmpty {
@@ -421,7 +432,6 @@ private struct HomeSlideCard: View {
 		.padding(.bottom, 18)
 		.padding(.top, 110)
 		.background(alignment: .bottom) { _fog }
-		.allowsHitTesting(false)
 	}
 }
 
@@ -974,6 +984,41 @@ final class TabBannersStore: ObservableObject {
 	}
 }
 
+/// Soft graduated haze ("gouache") behind the texts that sit on top of a picture.
+private struct BannerFog: View {
+	var body: some View {
+		ZStack {
+			Rectangle()
+				.fill(.ultraThinMaterial)
+				.mask(
+					LinearGradient(colors: [.clear, .black, .black], startPoint: .top, endPoint: .bottom)
+				)
+			LinearGradient(
+				colors: [.clear, Color.black.opacity(0.45), Color.black.opacity(0.85)],
+				startPoint: .top,
+				endPoint: .bottom
+			)
+		}
+		.environment(\.colorScheme, .dark)
+		.allowsHitTesting(false)
+	}
+}
+
+/// A picture that always fills its frame (the App Store crops, it does not letterbox).
+private struct BannerFillImage: View {
+	let url: URL
+
+	var body: some View {
+		LazyImage(url: url) { state in
+			if let image = state.image {
+				image.resizable().scaledToFill()
+			} else {
+				Color.black
+			}
+		}
+	}
+}
+
 struct TabBannersSection: View {
 	let banners: [TabBanner]
 	let repo: ASRepository
@@ -981,17 +1026,31 @@ struct TabBannersSection: View {
 
 	@State private var _page = 0
 
+	private static let _cardHeight: CGFloat = 300
+	private static let _textsHeight: CGFloat = 84
+
+	private var _hasTexts: Bool {
+		banners.contains { !($0.label ?? "").isEmpty || !($0.title ?? "").isEmpty }
+	}
+
 	var body: some View {
 		let index = HomeLayoutIndex(repo)
-		VStack(spacing: 8) {
+		VStack(spacing: 10) {
 			TabView(selection: $_page) {
 				ForEach(Array(banners.enumerated()), id: \.offset) { position, banner in
-					TabBannerCard(banner: banner, resolved: index.resolve(banner.app), repo: repo, sourceURL: sourceURL, isActive: position == _page)
-						.tag(position)
+					TabBannerCard(
+						banner: banner,
+						resolved: index.resolve(banner.app),
+						repo: repo,
+						sourceURL: sourceURL,
+						isActive: position == _page,
+						reserveTexts: _hasTexts
+					)
+					.tag(position)
 				}
 			}
 			.tabViewStyle(.page(indexDisplayMode: .never))
-			.frame(height: 420)
+			.frame(height: Self._cardHeight + (_hasTexts ? Self._textsHeight + 8 : 0))
 
 			if banners.count > 1 {
 				HStack(spacing: 6) {
@@ -1004,14 +1063,21 @@ struct TabBannersSection: View {
 			}
 		}
 	}
+
+	fileprivate static var cardHeight: CGFloat { _cardHeight }
+	fileprivate static var textsHeight: CGFloat { _textsHeight }
 }
 
+/// One banner, App Store style: the small label and the title above, then ONE card with the
+/// picture; the app (icon, name, the small title written on the dashboard, Get button) is INSIDE
+/// the card on a soft haze, exactly like the Home banners.
 private struct TabBannerCard: View {
 	let banner: TabBanner
 	let resolved: ASRepository.App?
 	let repo: ASRepository
 	let sourceURL: URL?
 	let isActive: Bool
+	let reserveTexts: Bool
 
 	private var _mediaURL: URL? {
 		guard let raw = banner.media_url else { return nil }
@@ -1019,31 +1085,29 @@ private struct TabBannerCard: View {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 10) {
-			_texts
-			_picture
-			_appRow
+		VStack(alignment: .leading, spacing: 8) {
+			if reserveTexts {
+				_texts
+					.frame(height: TabBannersSection.textsHeight, alignment: .bottomLeading)
+			}
+			_card
 		}
 		.padding(.horizontal)
 	}
 
 	private var _texts: some View {
-		VStack(alignment: .leading, spacing: 3) {
+		VStack(alignment: .leading, spacing: 2) {
 			if let label = banner.label, !label.isEmpty {
 				Text(label)
 					.font(AppFont.caption.weight(.bold))
 					.foregroundStyle(Color.accentColor)
+					.lineLimit(1)
 			}
 			if let title = banner.title, !title.isEmpty {
 				Text(title)
 					.font(.system(size: 24, weight: .bold))
-					.fixedSize(horizontal: false, vertical: true)
-			}
-			if let subtitle = banner.subtitle, !subtitle.isEmpty {
-				Text(subtitle)
-					.font(AppFont.subheadline)
-					.foregroundStyle(.secondary)
-					.fixedSize(horizontal: false, vertical: true)
+					.lineLimit(2)
+					.minimumScaleFactor(0.8)
 			}
 		}
 		.multilineTextAlignment(.leading)
@@ -1051,8 +1115,8 @@ private struct TabBannerCard: View {
 	}
 
 	@ViewBuilder
-	private var _picture: some View {
-		let picture = Color.black
+	private var _art: some View {
+		Color.black
 			.overlay {
 				GeometryReader { proxy in
 					Group {
@@ -1060,7 +1124,7 @@ private struct TabBannerCard: View {
 							switch banner.media_type {
 							case "video": LoopingVideoView(url: url, isPlaying: isActive)
 							case "gif": GIFView(url: url)
-							default: HomeFitImage(url: url)
+							default: BannerFillImage(url: url)
 							}
 						}
 					}
@@ -1068,48 +1132,62 @@ private struct TabBannerCard: View {
 					.clipped()
 				}
 			}
-			.frame(height: 220)
-			.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-		if let resolved {
-			NavigationLink {
-				SourceAppsDetailView(sourceURL: sourceURL, source: repo, app: resolved)
-			} label: {
-				picture
+			.overlay(alignment: .bottom) {
+				if resolved != nil {
+					BannerFog().frame(height: 130)
+				}
 			}
-			.buttonStyle(.plain)
-		} else {
-			picture
-		}
+			.frame(height: TabBannersSection.cardHeight)
 	}
 
-	@ViewBuilder
-	private var _appRow: some View {
-		if let resolved {
-			HStack(spacing: 12) {
+	private var _card: some View {
+		ZStack(alignment: .bottom) {
+			if let resolved {
 				NavigationLink {
 					SourceAppsDetailView(sourceURL: sourceURL, source: repo, app: resolved)
 				} label: {
-					HStack(spacing: 12) {
-						_icon(resolved)
-						VStack(alignment: .leading, spacing: 2) {
-							Text(resolved.currentName)
-								.font(AppFont.subheadline.weight(.semibold))
-								.lineLimit(1)
-							if let line = resolved.currentDescription, !line.isEmpty {
-								Text(line)
-									.font(AppFont.footnote)
-									.foregroundStyle(.secondary)
-									.lineLimit(1)
-							}
-						}
-						Spacer(minLength: 0)
-					}
+					_art
 				}
 				.buttonStyle(.plain)
 
-				DownloadButtonView(sourceURL: sourceURL, source: repo, app: resolved, compact: true, large: true)
+				_appRow(resolved)
+			} else {
+				_art
 			}
 		}
+		.frame(height: TabBannersSection.cardHeight)
+		.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+	}
+
+	/// App icon + name + the small title typed on the dashboard (nothing is added automatically),
+	/// and the Get button at the end. Only the Get button takes taps: the rest lets them through
+	/// to the card below, which opens the app page.
+	private func _appRow(_ app: ASRepository.App) -> some View {
+		HStack(spacing: 12) {
+			HStack(spacing: 12) {
+				_icon(app)
+				VStack(alignment: .leading, spacing: 2) {
+					Text(app.currentName)
+						.font(AppFont.subheadline.weight(.semibold))
+						.foregroundStyle(.white)
+						.lineLimit(1)
+					if let line = banner.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines), !line.isEmpty {
+						Text(line)
+							.font(AppFont.footnote)
+							.foregroundStyle(.white.opacity(0.7))
+							.lineLimit(2)
+							.multilineTextAlignment(.leading)
+					}
+				}
+			}
+			.allowsHitTesting(false)
+
+			Spacer(minLength: 8)
+
+			DownloadButtonView(sourceURL: sourceURL, source: repo, app: app, compact: true, large: true)
+		}
+		.padding(.horizontal, 14)
+		.padding(.bottom, 14)
 	}
 
 	@ViewBuilder

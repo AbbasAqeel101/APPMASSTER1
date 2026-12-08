@@ -21,59 +21,82 @@ final class SourcesViewModel: ObservableObject {
 	var isFinished = true
 	@Published var sources: [AltSource: ASRepository] = [:]
 	
+	// MARK: Disk cache
+	//
+	// AppMaster: the last downloaded copy of every source is kept on the device. The store shows
+	// it at once when it opens (no empty screen while the network answers) and the fresh copy is
+	// downloaded in the background and replaces it silently.
+
+	private static func _cacheFile(for url: URL) -> URL? {
+		var key = url
+		if var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+			components.queryItems = components.queryItems?.filter { $0.name != "fresh" && $0.name != "t" }
+			key = components.url ?? url
+		}
+		// FNV-1a: the same name on every launch (String.hashValue changes between launches)
+		var hash: UInt64 = 14695981039346656037
+		for byte in key.absoluteString.utf8 {
+			hash ^= UInt64(byte)
+			hash = hash &* 1099511628211
+		}
+		guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+		let folder = base.appendingPathComponent("AppMasterFeeds", isDirectory: true)
+		try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+		return folder.appendingPathComponent(String(hash, radix: 16) + ".json")
+	}
+
+	private static func _readCache(_ url: URL) -> ASRepository? {
+		guard let file = _cacheFile(for: url), let data = try? Data(contentsOf: file) else { return nil }
+		return try? JSONDecoder().decode(ASRepository.self, from: data)
+	}
+
+	private static func _writeCache(_ data: Data, for url: URL) {
+		guard let file = _cacheFile(for: url) else { return }
+		try? data.write(to: file, options: .atomic)
+	}
+
+	/// Downloads one source; the raw answer is kept on disk when it is a valid repository.
+	private static func _download(_ url: URL, cacheKey: URL) async -> ASRepository? {
+		var request = URLRequest(url: url)
+		request.timeoutInterval = 40
+		guard let (data, response) = try? await URLSession.shared.data(for: request),
+			  (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
+			  let repo = try? JSONDecoder().decode(ASRepository.self, from: data) else { return nil }
+		_writeCache(data, for: cacheKey)
+		return repo
+	}
+
 	func fetchSources(_ sources: FetchedResults<AltSource>, refresh: Bool = false, batchSize: Int = 4) async {
 		guard isFinished else { return }
-		
-		// check if sources to be fetched are the same as before, if yes, return
-		// also skip check if refresh is true
+
+		// everything is already on screen: nothing to do (unless the person pulled to refresh)
 		if !refresh, sources.allSatisfy({ self.sources[$0] != nil }) { return }
-		
+
 		// isfinished is used to prevent multiple fetches at the same time
 		isFinished = false
 		defer { isFinished = true }
-		
-		await MainActor.run {
-			self.sources = [:]
-		}
-		
+
 		let sourcesArray = Array(sources)
-		
-		for startIndex in stride(from: 0, to: sourcesArray.count, by: batchSize) {
-			let endIndex = min(startIndex + batchSize, sourcesArray.count)
-			let batch = sourcesArray[startIndex..<endIndex]
-			
-			let batchResults = await withTaskGroup(of: (AltSource, ASRepository?).self, returning: [AltSource: ASRepository].self) { group in
-				for source in batch {
-					group.addTask {
-						guard let url = source.sourceURL else {
-							return (source, nil)
-						}
-						
-						return await withCheckedContinuation { continuation in
-							self._dataService.fetch(from: url) { (result: RepositoryDataHandler) in
-								switch result {
-								case .success(let repo):
-									continuation.resume(returning: (source, repo))
-								case .failure(_):
-									continuation.resume(returning: (source, nil))
-								}
-							}
-						}
-					}
+
+		// 1) the copy saved on the device appears immediately
+		await MainActor.run {
+			for source in sourcesArray where self.sources[source] == nil {
+				if let url = source.sourceURL, let cached = Self._readCache(url) {
+					self.sources[source] = cached
 				}
-				
-				var results = [AltSource: ASRepository]()
-				for await (source, repo) in group {
-					if let repo {
-						results[source] = repo
-					}
-				}
-				return results
 			}
-			
-			await MainActor.run {
-				for (source, repo) in batchResults {
-					self.sources[source] = repo
+		}
+
+		// 2) the fresh copy replaces it as soon as it arrives (all sources at the same time; a
+		//    source that fails keeps what it had - nothing is cleared)
+		await withTaskGroup(of: (AltSource, ASRepository?).self) { group in
+			for source in sourcesArray {
+				guard let url = source.sourceURL else { continue }
+				group.addTask { (source, await Self._download(url, cacheKey: url)) }
+			}
+			for await (source, repo) in group {
+				if let repo {
+					await MainActor.run { self.sources[source] = repo }
 				}
 			}
 		}
@@ -95,14 +118,8 @@ final class SourcesViewModel: ObservableObject {
 				components.queryItems = items
 				url = components.url ?? url
 			}
-			let fetched: ASRepository? = await withCheckedContinuation { continuation in
-				_dataService.fetch(from: url) { (result: RepositoryDataHandler) in
-					switch result {
-					case .success(let repo): continuation.resume(returning: repo)
-					case .failure: continuation.resume(returning: nil)
-					}
-				}
-			}
+			let cacheKey = source.sourceURL ?? url
+			let fetched = await Self._download(url, cacheKey: cacheKey)
 			if let fetched {
 				sources[source] = fetched
 			}

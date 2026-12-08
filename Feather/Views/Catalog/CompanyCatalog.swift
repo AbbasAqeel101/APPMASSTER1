@@ -224,9 +224,10 @@ struct CatalogChipsBar: View {
 					}
 				}
 			}
-			.padding(.horizontal)
-			.padding(.vertical, 6)
+			.padding(.horizontal, 16)
+			.padding(.vertical, 4)
 		}
+		.frame(height: 48)
 	}
 
 	@ViewBuilder

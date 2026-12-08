@@ -18,25 +18,49 @@ import NukeUI
 struct NotificationBellButton: View {
 	@ObservedObject private var _center = AppNotificationCenter.shared
 	@State private var _isPresenting = false
+	/// Apps / Games tabs: the bell sits in the same dark brown circle as the download button.
+	var circled: Bool = false
 
-	var body: some View {
+	private var _badge: some View {
+		Text(_center.unreadCount > 99 ? "99+" : "\(_center.unreadCount)")
+			.font(.system(size: 10, weight: .bold).monospacedDigit())
+			.foregroundStyle(.white)
+			.lineLimit(1)
+			.fixedSize()
+			.padding(.horizontal, 5)
+			.frame(minWidth: 18, minHeight: 18)
+			.background(Capsule().fill(Color.red))
+	}
+
+	private var _button: some View {
 		Button {
 			_isPresenting = true
 		} label: {
-			Image(systemName: "bell")
-				.overlay(alignment: .topTrailing) {
-					if _center.unreadCount > 0 {
-						Text(_center.unreadCount > 99 ? "99+" : "\(_center.unreadCount)")
-							.font(.system(size: 10, weight: .bold).monospacedDigit())
-							.foregroundStyle(.white)
-							.lineLimit(1)
-							.fixedSize()
-							.padding(.horizontal, 5)
-							.frame(minWidth: 18, minHeight: 18)
-							.background(Capsule().fill(Color.red))
-							.offset(x: 10, y: -8)
+			if circled {
+				BrownCircleIcon(systemName: "bell")
+					.overlay(alignment: .topTrailing) {
+						if _center.unreadCount > 0 {
+							_badge.offset(x: 6, y: -6)
+						}
 					}
-				}
+			} else {
+				Image(systemName: "bell")
+					.overlay(alignment: .topTrailing) {
+						if _center.unreadCount > 0 {
+							_badge.offset(x: 10, y: -8)
+						}
+					}
+			}
+		}
+	}
+
+	var body: some View {
+		Group {
+			if circled {
+				_button.buttonStyle(.plain)
+			} else {
+				_button
+			}
 		}
 		.task {
 			await _center.refresh()
@@ -44,6 +68,20 @@ struct NotificationBellButton: View {
 		.sheet(isPresented: $_isPresenting) {
 			NotificationsSheetView()
 		}
+	}
+}
+
+/// Round dark-brown button face used by the floating buttons of the Apps / Games tabs.
+struct BrownCircleIcon: View {
+	let systemName: String
+
+	var body: some View {
+		Image(systemName: systemName)
+			.font(.system(size: 17, weight: .semibold))
+			.foregroundStyle(Color(red: 0.95, green: 0.86, blue: 0.76))
+			.frame(width: 40, height: 40)
+			.background(Circle().fill(Color(red: 0.24, green: 0.15, blue: 0.09)))
+			.contentShape(Circle())
 	}
 }
 
