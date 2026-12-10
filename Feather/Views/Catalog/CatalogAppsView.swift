@@ -62,11 +62,6 @@ struct CatalogAppsView: View {
 		let visible = _visible(from: entries, selected: selected)
 
 		NBNavigationView(_title, displayMode: .inline) {
-			VStack(spacing: 0) {
-				// the download button and the bell live OUTSIDE the scroll view: they never move,
-				// not even when the page is pulled down to refresh
-				_fixedButtons
-
 				ScrollView {
 					LazyVStack(alignment: .leading, spacing: 0) {
 						// big title like the App Store; it scrolls away with the page
@@ -91,7 +86,7 @@ struct CatalogAppsView: View {
 						// "Recently updated": the apps whose update was approved from the platform,
 						// in the order they were updated (All chip only)
 						let recent = selected == nil ? _recentlyUpdated(visible) : []
-						if !recent.isEmpty {
+						if selected == nil {
 							Text(.localized("Recently Updated"))
 								.font(.system(size: 22, weight: .bold))
 								.frame(maxWidth: .infinity, alignment: .leading)
@@ -129,7 +124,10 @@ struct CatalogAppsView: View {
 					await viewModel.fetchSources(_sources, refresh: true)
 					await TabBannersStore.shared.refresh()
 				}
-			}
+				// the page starts under the buttons bar (drawn outside, see pinnedTopBar below)
+				.safeAreaInset(edge: .top, spacing: 0) {
+					Color.clear.frame(height: 52)
+				}
 			.background(AppTheme.background.ignoresSafeArea())
 			// no gray bar: the page is plain black like the App Store
 			.toolbar(.hidden, for: .navigationBar)
@@ -137,6 +135,9 @@ struct CatalogAppsView: View {
 				LibraryView()
 			}
 		}
+		// the download button and the bell are drawn OUTSIDE the navigation stack and the scroll
+		// view: they stay exactly where they are, while scrolling and while pulling to refresh
+		.pinnedTopBar { _fixedButtons }
 		.task(id: Array(_sources)) {
 			await viewModel.fetchSources(_sources)
 		}
@@ -145,26 +146,32 @@ struct CatalogAppsView: View {
 		}
 	}
 
-	/// Download (Library) + bell, in dark brown circles with white icons, on the physical left.
+	/// Download (Library) + bell, both white, inside one grey translucent pill, on the physical left.
 	private var _fixedButtons: some View {
-		HStack(spacing: 10) {
-			// the Library of downloaded apps is reachable from both Apps and Games
-			Button {
-				_isLibraryPresenting = true
-			} label: {
-				BrownCircleIcon(systemName: "arrow.down.circle")
+		HStack(spacing: 0) {
+			HStack(spacing: 4) {
+				// the Library of downloaded apps is reachable from both Apps and Games
+				Button {
+					_isLibraryPresenting = true
+				} label: {
+					BrownCircleIcon(systemName: "arrow.down.circle")
+				}
+				.buttonStyle(.plain)
+				NotificationBellButton(circled: true)
 			}
-			.buttonStyle(.plain)
-			NotificationBellButton(circled: true)
+			.padding(.horizontal, 6)
+			.background(Capsule().fill(Color.white.opacity(0.14)))
+			.background(Capsule().fill(.ultraThinMaterial))
+			.overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
 			Spacer(minLength: 0)
 		}
 		// always on the physical left side, whatever the language direction is
 		.environment(\.layoutDirection, .leftToRight)
 		.padding(.horizontal, 16)
-		.padding(.top, 4)
+		.padding(.top, 2)
 		.padding(.bottom, 2)
-		.background(AppTheme.background)
-		.zIndex(1)
+		.frame(maxWidth: .infinity)
+		.background(AppTheme.background.ignoresSafeArea(edges: .top))
 	}
 
 	@ViewBuilder
@@ -187,10 +194,16 @@ struct CatalogAppsView: View {
 
 	private func _recentlyUpdated(_ entries: [CatalogEntry]) -> [CatalogEntry] {
 		let dated: [(CatalogEntry, Date)] = entries.compactMap { entry in
-			guard entry.app.isNewUpdate, let date = entry.app.updateDate else { return nil }
+			guard let date = entry.app.updateDate else { return nil }
 			return (entry, date)
 		}
-		let sorted = dated.sorted { Self._recentNewestFirst ? $0.1 > $1.1 : $0.1 < $1.1 }
+		let recent = dated.filter { $0.0.app.isNewUpdate }
+		// nothing in the last 7 days: the last updated app stays in the section
+		if recent.isEmpty {
+			if let latest = dated.max(by: { $0.1 < $1.1 }) { return [latest.0] }
+			return []
+		}
+		let sorted = recent.sorted { Self._recentNewestFirst ? $0.1 > $1.1 : $0.1 < $1.1 }
 		return Array(sorted.prefix(20).map { $0.0 })
 	}
 

@@ -56,6 +56,34 @@ struct NoTopScrollEdgeEffect: ViewModifier {
 	}
 }
 
+/// How many app pages are open on top of the tabs (the pinned bars hide while one is open).
+final class PushedDetailTracker: ObservableObject {
+	static let shared = PushedDetailTracker()
+	@Published var count = 0
+}
+
+/// A bar drawn OUTSIDE the navigation stack and its scroll view: it cannot move with the
+/// page, not while scrolling and not while pulling down to refresh.
+struct PinnedTopBarModifier<Bar: View>: ViewModifier {
+	@ObservedObject private var _tracker = PushedDetailTracker.shared
+	let bar: Bar
+
+	func body(content: Content) -> some View {
+		ZStack(alignment: .top) {
+			content
+			bar
+				.opacity(_tracker.count > 0 ? 0 : 1)
+				.allowsHitTesting(_tracker.count == 0)
+		}
+	}
+}
+
+extension View {
+	func pinnedTopBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+		modifier(PinnedTopBarModifier(bar: bar()))
+	}
+}
+
 /// Diameter of the round Home toolbar buttons (company logo + profile photo).
 let kHomeToolbarAvatarSize: CGFloat = 38
 
@@ -129,28 +157,29 @@ struct HomeView: View {
 			// button are drawn by the overlay below and never move while the page scrolls
 			.toolbar(.hidden, for: .navigationBar)
 			.modifier(NoTopScrollEdgeEffect())
-			.overlay(alignment: .top) {
-				HStack(alignment: .center) {
-					Text(.localized("Today"))
-						.font(.system(size: 30, weight: .bold))
-						.foregroundStyle(.white)
-						.shadow(color: .black.opacity(0.55), radius: 6, x: 0, y: 1)
-						.lineLimit(1)
-						.fixedSize(horizontal: true, vertical: false)
-					Spacer(minLength: 0)
-					Button {
-						_isProfilePresenting = true
-					} label: {
-						ProfileToolbarIcon()
-					}
-					.buttonStyle(.plain)
-				}
-				.padding(.horizontal, 16)
-				.padding(.top, 4)
-			}
 			.sheet(isPresented: $_isProfilePresenting) {
 				ProfileView()
 			}
+		}
+		.pinnedTopBar {
+			HStack(alignment: .center) {
+				Text(.localized("Today"))
+					.font(.system(size: 30, weight: .bold))
+					.foregroundStyle(.white)
+					.shadow(color: .black.opacity(0.55), radius: 6, x: 0, y: 1)
+					.lineLimit(1)
+					.fixedSize(horizontal: true, vertical: false)
+				Spacer(minLength: 0)
+				Button {
+					_isProfilePresenting = true
+				} label: {
+					ProfileToolbarIcon()
+				}
+				.buttonStyle(.plain)
+			}
+			.frame(maxWidth: .infinity)
+			.padding(.horizontal, 16)
+			.padding(.top, 4)
 		}
 		.task(id: Array(_sources)) {
 			await viewModel.fetchSources(_sources)

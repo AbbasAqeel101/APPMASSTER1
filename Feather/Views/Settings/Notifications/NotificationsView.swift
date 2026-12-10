@@ -71,17 +71,17 @@ struct NotificationBellButton: View {
 	}
 }
 
-/// Round dark-brown button face used by the floating buttons of the Apps / Games tabs.
+/// White icon of the buttons of the Apps / Games tabs; the grey glass pill behind both
+/// icons is drawn by the tab (see CatalogAppsView).
 struct BrownCircleIcon: View {
 	let systemName: String
 
 	var body: some View {
 		Image(systemName: systemName)
-			.font(.system(size: 17, weight: .semibold))
+			.font(.system(size: 20, weight: .medium))
 			.foregroundStyle(Color.white)
-			.frame(width: 40, height: 40)
-			.background(Circle().fill(Color(red: 0.24, green: 0.15, blue: 0.09)))
-			.contentShape(Circle())
+			.frame(width: 50, height: 44)
+			.contentShape(Rectangle())
 	}
 }
 

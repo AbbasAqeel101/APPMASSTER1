@@ -167,21 +167,6 @@ final class VideoSound: ObservableObject {
 	}
 }
 
-/// Which video URLs really carry an audio track (the mute button is only shown for those).
-private actor VideoAudioProbe {
-	static let shared = VideoAudioProbe()
-	private var _cache: [URL: Bool] = [:]
-
-	func hasAudio(_ url: URL) async -> Bool {
-		if let known = _cache[url] { return known }
-		let asset = AVURLAsset(url: url)
-		let tracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
-		let result = !tracks.isEmpty
-		_cache[url] = result
-		return result
-	}
-}
-
 fileprivate final class LoopingPlayerView: UIView {
 	override class var layerClass: AnyClass { AVPlayerLayer.self }
 	private var _playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
@@ -288,29 +273,21 @@ private struct LoopingVideoView: UIViewRepresentable {
 struct VideoMuteButton: View {
 	let url: URL
 	@ObservedObject private var _sound = VideoSound.shared
-	@State private var _hasAudio = false
 
 	var body: some View {
-		Group {
-			if _hasAudio {
-				Button {
-					_sound.isMuted.toggle()
-				} label: {
-					Image(systemName: _sound.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-						.font(.system(size: 14, weight: .semibold))
-						.foregroundStyle(.white)
-						.frame(width: 34, height: 34)
-						.background(Circle().fill(.ultraThinMaterial))
-						.background(Circle().fill(Color.black.opacity(0.25)))
-						.contentShape(Circle())
-				}
-				.buttonStyle(.plain)
-				.environment(\.colorScheme, .dark)
-			}
+		Button {
+			_sound.isMuted.toggle()
+		} label: {
+			Image(systemName: _sound.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+				.font(.system(size: 15, weight: .semibold))
+				.foregroundStyle(.white)
+				.frame(width: 36, height: 36)
+				.background(Circle().fill(Color.black.opacity(0.55)))
+				.background(Circle().fill(.ultraThinMaterial))
+				.contentShape(Circle())
 		}
-		.task(id: url) {
-			_hasAudio = await VideoAudioProbe.shared.hasAudio(url)
-		}
+		.buttonStyle(.plain)
+		.environment(\.colorScheme, .dark)
 	}
 }
 

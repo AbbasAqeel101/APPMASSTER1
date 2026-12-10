@@ -20697,6 +20697,23 @@
           }
         }
       }
+    },
+    "No recent updates" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد تحديثات حديثة"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recent updates"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

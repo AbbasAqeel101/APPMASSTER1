@@ -30,6 +30,13 @@ struct SourceAppsDetailView: View {
 	let app: ASRepository.App
 	
 	var body: some View {
+		_detailBody
+			.onAppear { PushedDetailTracker.shared.count += 1 }
+			.onDisappear { PushedDetailTracker.shared.count = max(0, PushedDetailTracker.shared.count - 1) }
+	}
+
+	@ViewBuilder
+	private var _detailBody: some View {
 		ScrollView {
 			if #available(iOS 18, *) {
 				_header().flexibleHeaderContent()
