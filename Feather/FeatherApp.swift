@@ -50,14 +50,13 @@ struct FeatherApp: App {
 	
 	var body: some Scene {
 		WindowGroup {
-			VStack {
-				DownloadHeaderView(downloadManager: downloadManager)
-					.transition(.move(edge: .top).combined(with: .opacity))
-				VariedTabbarView()
-					.environment(\.managedObjectContext, storage.context)
-					.onOpenURL(perform: _handleURL)
-					.transition(.move(edge: .top).combined(with: .opacity))
-			}
+			VariedTabbarView()
+				.environment(\.managedObjectContext, storage.context)
+				.onOpenURL(perform: _handleURL)
+				// imports started from the Library: a card in front of everything (not a bar behind the page)
+				.overlay(alignment: .top) {
+					DownloadHeaderView(downloadManager: downloadManager)
+				}
 			.environment(\.locale, _locale)
 			.environment(\.layoutDirection, _layoutDirection)
 			.background(AppTheme.background.ignoresSafeArea())

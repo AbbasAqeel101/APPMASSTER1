@@ -1,17 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "New Update" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تحديث جديد"
-          }
-        }
-      }
-    },
     "%@ available on device" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -981,6 +970,23 @@
         }
       }
     },
+    "Add a certificate first. The app will be saved in the Library." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أضف شهادة أولاً. سيُحفظ التطبيق في المكتبة."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a certificate first. The app will be saved in the Library."
+          }
+        }
+      }
+    },
     "Add and manage certificates used for signing applications." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1041,6 +1047,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add and manage the certificates used to sign and install apps on this device."
+          }
+        }
+      }
+    },
+    "Add to Favorites" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إضافة إلى المفضلة"
           }
         }
       }
@@ -1988,6 +2004,23 @@
         }
       }
     },
+    "Apps skipped (already installed): %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تطبيقات تم تخطيها (موجودة مسبقًا): %lld"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apps skipped (already installed): %lld"
+          }
+        }
+      }
+    },
     "Apps you feature or categorize on the dashboard will show up here." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2361,6 +2394,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "大号描述"
+          }
+        }
+      }
+    },
+    "Browse" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصفح"
           }
         }
       }
@@ -3269,6 +3312,23 @@
         }
       }
     },
+    "Choose the modifications you want in this app. Tap a description to read it in full." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختر التعديلات التي تريدها في هذا التطبيق. اضغط على الوصف لقراءته كاملًا."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the modifications you want in this app. Tap a description to read it in full."
+          }
+        }
+      }
+    },
     "Clear" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3370,6 +3430,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭"
+          }
+        }
+      }
+    },
+    "Close App" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إغلاق التطبيق"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close App"
           }
         }
       }
@@ -3763,6 +3840,57 @@
         }
       }
     },
+    "Could not find the downloaded app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر العثور على التطبيق الذي تم تنزيله."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not find the downloaded app."
+          }
+        }
+      }
+    },
+    "Couldn't find this app in the store." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر العثور على هذا التطبيق في المتجر."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't find this app in the store."
+          }
+        }
+      }
+    },
+    "Couldn't load the modifications. Pull down to retry." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر تحميل التعديلات. اسحب للأسفل لإعادة المحاولة."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load the modifications. Pull down to retry."
+          }
+        }
+      }
+    },
     "Create Backup" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4000,6 +4128,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自定义"
+          }
+        }
+      }
+    },
+    "Customize" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تخصيص"
+          }
+        }
+      }
+    },
+    "Customize Interface" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تخصيص الواجهة"
           }
         }
       }
@@ -5150,6 +5298,74 @@
         }
       }
     },
+    "Download failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فشل التنزيل"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download failed"
+          }
+        }
+      }
+    },
+    "Download interrupted. Check your connection and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انقطع التحميل. تحقق من الاتصال وحاول مرة أخرى."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download interrupted. Check your connection and try again."
+          }
+        }
+      }
+    },
+    "Downloading %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ تنزيل %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading %@"
+          }
+        }
+      }
+    },
+    "Downloading App" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ تنزيل التطبيق"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading app"
+          }
+        }
+      }
+    },
     "Dylibs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5274,6 +5490,16 @@
         }
       }
     },
+    "Edit" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعديل"
+          }
+        }
+      }
+    },
     "Edit Profile" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5363,6 +5589,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enable Notifications"
+          }
+        }
+      }
+    },
+    "Enable notifications to receive updates" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قم بتفعيل الإشعارات لتلقي التحديثات"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable notifications to receive updates"
           }
         }
       }
@@ -6500,6 +6743,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下载失败，请检查网络连接并重试。"
+          }
+        }
+      }
+    },
+    "Favorites" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المفضلة"
           }
         }
       }
@@ -8531,6 +8784,23 @@
         }
       }
     },
+    "Import Complete" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اكتمل الاستيراد"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import complete"
+          }
+        }
+      }
+    },
     "Import Pairing File" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8905,6 +9175,23 @@
         }
       }
     },
+    "Importing App" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ استيراد التطبيق"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importing app"
+          }
+        }
+      }
+    },
     "Include downloaded apps" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9207,23 +9494,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "注入路径"
-          }
-        }
-      }
-    },
-    "Today" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اليوم"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Today"
           }
         }
       }
@@ -9663,6 +9933,23 @@
         }
       }
     },
+    "Later" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لاحقًا"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Later"
+          }
+        }
+      }
+    },
     "Learn more about how to setup a repository…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9982,6 +10269,23 @@
         }
       }
     },
+    "Loading…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ التحميل…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading…"
+          }
+        }
+      }
+    },
     "Manage Certificates" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9995,6 +10299,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Manage Certificates"
+          }
+        }
+      }
+    },
+    "Match Certificate Identifier" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مطابقة معرّف الشهادة"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Match Certificate Identifier"
           }
         }
       }
@@ -10142,6 +10463,40 @@
         }
       }
     },
+    "Modifications" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التعديلات"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifications"
+          }
+        }
+      }
+    },
+    "Modifications Library" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مكتبة التعديلات"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifications Library"
+          }
+        }
+      }
+    },
     "Modify" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10256,6 +10611,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更多"
+          }
+        }
+      }
+    },
+    "Most Downloaded Apps" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التطبيقات الأكثر تنزيلاً"
+          }
+        }
+      }
+    },
+    "Most Downloaded Games" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الألعاب الأكثر تنزيلاً"
           }
         }
       }
@@ -10414,6 +10789,16 @@
         }
       }
     },
+    "New Category" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "صنف جديد"
+          }
+        }
+      }
+    },
     "New Certificate" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10499,6 +10884,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新证书"
+          }
+        }
+      }
+    },
+    "New Update" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحديث جديد"
           }
         }
       }
@@ -11181,6 +11577,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未选择文件。"
+          }
+        }
+      }
+    },
+    "No modifications yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد تعديلات بعد."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No modifications yet."
           }
         }
       }
@@ -12418,6 +12831,23 @@
         }
       }
     },
+    "Performance and stability improvements." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحسينات وإصلاحات للأداء والاستقرار."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Performance and stability improvements."
+          }
+        }
+      }
+    },
     "Permissions" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12769,6 +13199,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "签名后配置"
+          }
+        }
+      }
+    },
+    "Preparing %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ تجهيز %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing %@"
+          }
+        }
+      }
+    },
+    "Preparing Files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ تجهيز الملفات"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing files"
           }
         }
       }
@@ -13395,6 +13859,57 @@
         }
       }
     },
+    "Ready to install %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جاهز لتثبيت %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ready to install %@"
+          }
+        }
+      }
+    },
+    "Ready to install. Tap to install." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جاهز للتثبيت. اضغط لتثبيته."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ready to install. Tap to install."
+          }
+        }
+      }
+    },
+    "Recently Updated" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تحديثها مؤخرًا"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recently Updated"
+          }
+        }
+      }
+    },
     "Referral Link" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13408,6 +13923,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Referral Link"
+          }
+        }
+      }
+    },
+    "Remind me later" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ذكّرني لاحقًا"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remind me later"
           }
         }
       }
@@ -13796,6 +14328,16 @@
         }
       }
     },
+    "Remove from Favorites" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إزالة من المفضلة"
+          }
+        }
+      }
+    },
     "Remove this Alert" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13916,6 +14458,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除描述文件后，签名时就不会将其嵌入到App中，从而防止被检测到。"
+          }
+        }
+      }
+    },
+    "Rename" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة تسمية"
           }
         }
       }
@@ -14978,6 +15530,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Restart the app for the language change to fully apply everywhere."
+          }
+        }
+      }
+    },
+    "Restore" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استعادة"
           }
         }
       }
@@ -16089,6 +16651,16 @@
         }
       }
     },
+    "Share" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مشاركة"
+          }
+        }
+      }
+    },
     "Share Link" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16573,6 +17145,23 @@
         }
       }
     },
+    "Signing %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ توقيع %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signing %@"
+          }
+        }
+      }
+    },
     "Signing Options" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16752,6 +17341,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "大小"
+          }
+        }
+      }
+    },
+    "Skip this version" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تجاهل هذا الإصدار"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip this version"
           }
         }
       }
@@ -17583,6 +18189,16 @@
         }
       }
     },
+    "Suggestions" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اقتراحات"
+          }
+        }
+      }
+    },
     "Supports importing from KravaSign/MapleSign and ESign." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17697,6 +18313,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "切换回去"
+          }
+        }
+      }
+    },
+    "Tap a description to read it in full. Use the download button to save the file to your device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على الوصف لقراءته كاملًا. استخدم زر التنزيل لحفظ الملف في جهازك."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap a description to read it in full. Use the download button to save the file to your device."
           }
         }
       }
@@ -17860,6 +18493,40 @@
         }
       }
     },
+    "The app link is not working (HTTP %d). Ask the store owner to update it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "رابط التطبيق لا يعمل (HTTP %d). أبلغ صاحب المتجر لتحديث الرابط."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app link is not working (HTTP %d). Ask the store owner to update it."
+          }
+        }
+      }
+    },
+    "The downloaded file is not a valid IPA. The app link may be broken, ask the store owner to update it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الملف الذي تم تنزيله ليس IPA صالحًا. ربما الرابط معطّل، أبلغ صاحب المتجر لتحديثه."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The downloaded file is not a valid IPA. The app link may be broken, ask the store owner to update it."
+          }
+        }
+      }
+    },
     "The heartbeat is activated in the background, it will restart when the app is re-opened or prompted. If the status below is pulsing, that means its healthy." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17986,6 +18653,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅支持AltStore Repo。"
+          }
+        }
+      }
+    },
+    "The store will update the app automatically. Your data stays." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سيحدّث المتجر التطبيق تلقائيًا، وبياناتك تبقى كما هي."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The store will update the app automatically. Your data stays."
           }
         }
       }
@@ -18466,6 +19150,23 @@
         }
       }
     },
+    "Today" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اليوم"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today"
+          }
+        }
+      }
+    },
     "Toggling show sheet will present a share sheet after exporting to your files." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18921,6 +19622,23 @@
         }
       }
     },
+    "Update now" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التحديث الآن"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update now"
+          }
+        }
+      }
+    },
     "Updated" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18964,6 +19682,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已更新"
+          }
+        }
+      }
+    },
+    "Use %@ from the selected provisioning profile." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استخدم %@ من ملف التزويد المحدد."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use %@ from the selected provisioning profile."
           }
         }
       }
@@ -19468,6 +20203,23 @@
         }
       }
     },
+    "What's new" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ما الجديد"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What's new"
+          }
+        }
+      }
+    },
     "You cannot update ‘%@‘ with itself, please use an alternative tool to update it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19841,6 +20593,23 @@
         }
       }
     },
+    "the update" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التحديث"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the update"
+          }
+        }
+      }
+    },
     "used by %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19925,690 +20694,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "💜感谢捐赠者们的贡献与一路以来的支持！"
-          }
-        }
-      }
-    },
-    "Close App" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إغلاق التطبيق"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close App"
-          }
-        }
-      }
-    },
-    "Later" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لاحقًا"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Later"
-          }
-        }
-      }
-    },
-    "Apps skipped (already installed): %lld" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تطبيقات تم تخطيها (موجودة مسبقًا): %lld"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apps skipped (already installed): %lld"
-          }
-        }
-      }
-    },
-    "Match Certificate Identifier" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مطابقة معرّف الشهادة"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Match Certificate Identifier"
-          }
-        }
-      }
-    },
-    "Use %@ from the selected provisioning profile." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "استخدم %@ من ملف التزويد المحدد."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use %@ from the selected provisioning profile."
-          }
-        }
-      }
-    },
-    "Downloading %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "جارٍ تنزيل %@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Downloading %@"
-          }
-        }
-      }
-    },
-    "Signing %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "جارٍ توقيع %@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Signing %@"
-          }
-        }
-      }
-    },
-    "the update" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "التحديث"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "the update"
-          }
-        }
-      }
-    },
-    "Ready to install. Tap to install." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "جاهز للتثبيت. اضغط لتثبيته."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ready to install. Tap to install."
-          }
-        }
-      }
-    },
-    "Ready to install %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "جاهز لتثبيت %@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ready to install %@"
-          }
-        }
-      }
-    },
-    "Add a certificate first. The app will be saved in the Library." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أضف شهادة أولاً. سيُحفظ التطبيق في المكتبة."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add a certificate first. The app will be saved in the Library."
-          }
-        }
-      }
-    },
-    "Could not find the downloaded app." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذّر العثور على التطبيق الذي تم تنزيله."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Could not find the downloaded app."
-          }
-        }
-      }
-    },
-    "Enable notifications to receive updates" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "قم بتفعيل الإشعارات لتلقي التحديثات"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enable notifications to receive updates"
-          }
-        }
-      }
-    },
-    "Preparing %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "جارٍ تجهيز %@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preparing %@"
-          }
-        }
-      }
-    },
-    "Download interrupted. Check your connection and try again." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "انقطع التحميل. تحقق من الاتصال وحاول مرة أخرى."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Download interrupted. Check your connection and try again."
-          }
-        }
-      }
-    },
-    "Customize" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تخصيص"
-          }
-        }
-      }
-    },
-    "Favorites" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المفضلة"
-          }
-        }
-      }
-    },
-    "Share" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مشاركة"
-          }
-        }
-      }
-    },
-    "Add to Favorites" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إضافة إلى المفضلة"
-          }
-        }
-      }
-    },
-    "Remove from Favorites" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إزالة من المفضلة"
-          }
-        }
-      }
-    },
-    "Customize Interface" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تخصيص الواجهة"
-          }
-        }
-      }
-    },
-    "Suggestions" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اقتراحات"
-          }
-        }
-      }
-    },
-    "Browse" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تصفح"
-          }
-        }
-      }
-    },
-    "Most Downloaded Apps" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "التطبيقات الأكثر تنزيلاً"
-          }
-        }
-      }
-    },
-    "Most Downloaded Games" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الألعاب الأكثر تنزيلاً"
-          }
-        }
-      }
-    },
-    "Restore" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "استعادة"
-          }
-        }
-      }
-    },
-    "New Category" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "صنف جديد"
-          }
-        }
-      }
-    },
-    "Rename" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعادة تسمية"
-          }
-        }
-      }
-    },
-    "Edit" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعديل"
-          }
-        }
-      }
-    },
-    "Couldn't find this app in the store." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذّر العثور على هذا التطبيق في المتجر."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn't find this app in the store."
-          }
-        }
-      }
-    },
-    "What's new" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ما الجديد"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What's new"
-          }
-        }
-      }
-    },
-    "Update now" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "التحديث الآن"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update now"
-          }
-        }
-      }
-    },
-    "Remind me later" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ذكّرني لاحقًا"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remind me later"
-          }
-        }
-      }
-    },
-    "Skip this version" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تجاهل هذا الإصدار"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skip this version"
-          }
-        }
-      }
-    },
-    "Performance and stability improvements." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تحسينات وإصلاحات للأداء والاستقرار."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Performance and stability improvements."
-          }
-        }
-      }
-    },
-    "The store will update the app automatically. Your data stays." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سيحدّث المتجر التطبيق تلقائيًا، وبياناتك تبقى كما هي."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The store will update the app automatically. Your data stays."
-          }
-        }
-      }
-    },
-    "Modifications" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "التعديلات"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modifications"
-          }
-        }
-      }
-    },
-    "Modifications Library" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مكتبة التعديلات"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modifications Library"
-          }
-        }
-      }
-    },
-    "Loading…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "جارٍ التحميل…"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading…"
-          }
-        }
-      }
-    },
-    "Couldn't load the modifications. Pull down to retry." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذّر تحميل التعديلات. اسحب للأسفل لإعادة المحاولة."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn't load the modifications. Pull down to retry."
-          }
-        }
-      }
-    },
-    "No modifications yet." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا توجد تعديلات بعد."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No modifications yet."
-          }
-        }
-      }
-    },
-    "Tap a description to read it in full. Use the download button to save the file to your device." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اضغط على الوصف لقراءته كاملًا. استخدم زر التنزيل لحفظ الملف في جهازك."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tap a description to read it in full. Use the download button to save the file to your device."
-          }
-        }
-      }
-    },
-    "Choose the modifications you want in this app. Tap a description to read it in full." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اختر التعديلات التي تريدها في هذا التطبيق. اضغط على الوصف لقراءته كاملًا."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose the modifications you want in this app. Tap a description to read it in full."
-          }
-        }
-      }
-    },
-    "Download failed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فشل التنزيل"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Download failed"
-          }
-        }
-      }
-    },
-    "The app link is not working (HTTP %d). Ask the store owner to update it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "رابط التطبيق لا يعمل (HTTP %d). أبلغ صاحب المتجر لتحديث الرابط."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The app link is not working (HTTP %d). Ask the store owner to update it."
-          }
-        }
-      }
-    },
-    "The downloaded file is not a valid IPA. The app link may be broken, ask the store owner to update it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الملف الذي تم تنزيله ليس IPA صالحًا. ربما الرابط معطّل، أبلغ صاحب المتجر لتحديثه."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The downloaded file is not a valid IPA. The app link may be broken, ask the store owner to update it."
           }
         }
       }

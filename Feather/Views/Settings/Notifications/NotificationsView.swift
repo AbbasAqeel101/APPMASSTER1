@@ -78,7 +78,7 @@ struct BrownCircleIcon: View {
 	var body: some View {
 		Image(systemName: systemName)
 			.font(.system(size: 17, weight: .semibold))
-			.foregroundStyle(Color(red: 0.95, green: 0.86, blue: 0.76))
+			.foregroundStyle(Color.white)
 			.frame(width: 40, height: 40)
 			.background(Circle().fill(Color(red: 0.24, green: 0.15, blue: 0.09)))
 			.contentShape(Circle())

@@ -124,25 +124,142 @@ struct HomeLayoutIndex {
 	}
 }
 
-// MARK: - Video (muted, looping, fills its frame)
-private final class LoopingPlayerView: UIView {
+// MARK: - Video (looping, fills its frame, with sound + a mute button like the App Store)
+
+/// Global sound state of the store videos. The sound is ON by default; the mute button of any
+/// video switches it for all of them and the choice is remembered. Only ONE playing video has
+/// sound at a time (the one that started first), so two visible banners never talk together.
+@MainActor
+final class VideoSound: ObservableObject {
+	static let shared = VideoSound()
+	private static let _key = "AppMaster.videoMuted"
+
+	@Published var isMuted: Bool {
+		didSet {
+			UserDefaults.standard.set(isMuted, forKey: Self._key)
+			applyAll()
+		}
+	}
+
+	private struct Weak { weak var view: LoopingPlayerView? }
+	private var _playing: [Weak] = []
+
+	private init() {
+		isMuted = UserDefaults.standard.bool(forKey: Self._key)
+	}
+
+	fileprivate func started(_ view: LoopingPlayerView) {
+		_playing.removeAll { $0.view == nil || $0.view === view }
+		_playing.append(Weak(view: view))
+		applyAll()
+	}
+
+	fileprivate func stopped(_ view: LoopingPlayerView) {
+		_playing.removeAll { $0.view == nil || $0.view === view }
+		applyAll()
+	}
+
+	private func applyAll() {
+		_playing.removeAll { $0.view == nil }
+		for (index, item) in _playing.enumerated() {
+			item.view?.setMuted(isMuted || index != 0)
+		}
+	}
+}
+
+/// Which video URLs really carry an audio track (the mute button is only shown for those).
+private actor VideoAudioProbe {
+	static let shared = VideoAudioProbe()
+	private var _cache: [URL: Bool] = [:]
+
+	func hasAudio(_ url: URL) async -> Bool {
+		if let known = _cache[url] { return known }
+		let asset = AVURLAsset(url: url)
+		let tracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
+		let result = !tracks.isEmpty
+		_cache[url] = result
+		return result
+	}
+}
+
+fileprivate final class LoopingPlayerView: UIView {
 	override class var layerClass: AnyClass { AVPlayerLayer.self }
 	private var _playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 	private var _player: AVQueuePlayer?
 	private var _looper: AVPlayerLooper?
+	private var _wantsPlay = false
+	private var _bag = Set<AnyCancellable>()
 
 	func configure(url: URL) {
-		try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
+		// the video has sound: play it through the playback session (works with the silent
+		// switch on) and let other apps' audio continue
+		try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+		try? AVAudioSession.sharedInstance().setActive(true)
+
 		let player = AVQueuePlayer()
-		player.isMuted = true
+		player.isMuted = true // the registry unmutes the one that should talk
+		player.preventsDisplaySleepDuringVideoPlayback = false
 		_looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
 		_playerLayer.player = player
 		_playerLayer.videoGravity = .resizeAspectFill
 		_player = player
+
+		// leaving the store and coming back: iOS pauses the player and detaches its picture,
+		// so it is re-attached and resumed here
+		let center = NotificationCenter.default
+		center.publisher(for: UIApplication.didBecomeActiveNotification)
+			.sink { [weak self] _ in self?.resumeIfNeeded() }
+			.store(in: &_bag)
+		center.publisher(for: UIApplication.willEnterForegroundNotification)
+			.sink { [weak self] _ in self?.resumeIfNeeded() }
+			.store(in: &_bag)
+		center.publisher(for: AVAudioSession.interruptionNotification)
+			.sink { [weak self] note in
+				if let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+				   AVAudioSession.InterruptionType(rawValue: raw) == .ended {
+					self?.resumeIfNeeded()
+				}
+			}
+			.store(in: &_bag)
+	}
+
+	override func didMoveToWindow() {
+		super.didMoveToWindow()
+		if window != nil { resumeIfNeeded() }
+	}
+
+	private func resumeIfNeeded() {
+		guard _wantsPlay, let player = _player else { return }
+		// re-attach the player to the layer (the picture goes blank after a background trip)
+		_playerLayer.player = nil
+		_playerLayer.player = player
+		try? AVAudioSession.sharedInstance().setActive(true)
+		player.play()
+		// iOS sometimes ignores the first play() right after returning: ask again a moment later
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+			guard let self, self._wantsPlay, let player = self._player, player.rate == 0 else { return }
+			player.play()
+		}
 	}
 
 	func setPlaying(_ playing: Bool) {
-		if playing { _player?.play() } else { _player?.pause() }
+		if playing == _wantsPlay {
+			// already supposed to be playing: just make sure iOS did not leave it paused
+			if playing, let player = _player, player.rate == 0 { player.play() }
+			return
+		}
+		_wantsPlay = playing
+		if playing {
+			_player?.play()
+			Task { @MainActor in VideoSound.shared.started(self) }
+		} else {
+			_player?.pause()
+			Task { @MainActor in VideoSound.shared.stopped(self) }
+		}
+	}
+
+	func setMuted(_ muted: Bool) {
+		_player?.isMuted = muted
 	}
 }
 
@@ -164,6 +281,36 @@ private struct LoopingVideoView: UIViewRepresentable {
 
 	static func dismantleUIView(_ uiView: UIView, coordinator: ()) {
 		(uiView as? LoopingPlayerView)?.setPlaying(false)
+	}
+}
+
+/// Speaker button over a video card (App Store style). Shown only when the video has sound.
+struct VideoMuteButton: View {
+	let url: URL
+	@ObservedObject private var _sound = VideoSound.shared
+	@State private var _hasAudio = false
+
+	var body: some View {
+		Group {
+			if _hasAudio {
+				Button {
+					_sound.isMuted.toggle()
+				} label: {
+					Image(systemName: _sound.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+						.font(.system(size: 14, weight: .semibold))
+						.foregroundStyle(.white)
+						.frame(width: 34, height: 34)
+						.background(Circle().fill(.ultraThinMaterial))
+						.background(Circle().fill(Color.black.opacity(0.25)))
+						.contentShape(Circle())
+				}
+				.buttonStyle(.plain)
+				.environment(\.colorScheme, .dark)
+			}
+		}
+		.task(id: url) {
+			_hasAudio = await VideoAudioProbe.shared.hasAudio(url)
+		}
 	}
 }
 
@@ -299,10 +446,21 @@ struct HomeSlidesSection: View {
 				)
 			}
 			.buttonStyle(.plain)
+			.overlay(alignment: .topTrailing) { _muteButton(slide) }
 			.padding(.horizontal)
 		} else {
 			HomeSlideCard(slide: slide, isActive: isActive)
+				.overlay(alignment: .topTrailing) { _muteButton(slide) }
 				.padding(.horizontal)
+		}
+	}
+}
+
+extension HomeSlidesSection {
+	@ViewBuilder
+	fileprivate func _muteButton(_ slide: HomeLayoutSlide) -> some View {
+		if slide.media_type == "video", let raw = slide.media_url, let url = URL(string: raw) {
+			VideoMuteButton(url: url).padding(12)
 		}
 	}
 }
@@ -812,6 +970,11 @@ private struct HomeBundleCard: View {
 			.overlay(alignment: .bottom) { _bottom }
 			.frame(height: 420)
 			.clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+			.overlay(alignment: .topTrailing) {
+				if card.media_type == "video", let url = _mediaURL {
+					VideoMuteButton(url: url).padding(12)
+				}
+			}
 			.onAppear { _visible = true }
 			.onDisappear { _visible = false }
 	}
@@ -1027,7 +1190,8 @@ struct TabBannersSection: View {
 	@State private var _page = 0
 
 	private static let _cardHeight: CGFloat = 300
-	private static let _textsHeight: CGFloat = 84
+	/// room for the small label + a one-line title (it was 84: too much empty space above the card)
+	private static let _textsHeight: CGFloat = 56
 
 	private var _hasTexts: Bool {
 		banners.contains { !($0.label ?? "").isEmpty || !($0.title ?? "").isEmpty }
@@ -1106,8 +1270,8 @@ private struct TabBannerCard: View {
 			if let title = banner.title, !title.isEmpty {
 				Text(title)
 					.font(.system(size: 24, weight: .bold))
-					.lineLimit(2)
-					.minimumScaleFactor(0.8)
+					.lineLimit(1)
+					.minimumScaleFactor(0.7)
 			}
 		}
 		.multilineTextAlignment(.leading)
@@ -1157,6 +1321,11 @@ private struct TabBannerCard: View {
 		}
 		.frame(height: TabBannersSection.cardHeight)
 		.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+		.overlay(alignment: .topTrailing) {
+			if banner.media_type == "video", let url = _mediaURL {
+				VideoMuteButton(url: url).padding(12)
+			}
+		}
 	}
 
 	/// App icon + name + the small title typed on the dashboard (nothing is added automatically),

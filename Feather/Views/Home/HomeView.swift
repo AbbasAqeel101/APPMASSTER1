@@ -45,6 +45,17 @@ struct AvatarToolbarItem<Content: View>: ToolbarContent {
 	}
 }
 
+/// Removes the soft dark edge iOS 26 draws under the status bar when content scrolls beneath it.
+struct NoTopScrollEdgeEffect: ViewModifier {
+	func body(content: Content) -> some View {
+		if #available(iOS 26.0, *) {
+			content.scrollEdgeEffectHidden(true, for: .top)
+		} else {
+			content
+		}
+	}
+}
+
 /// Diameter of the round Home toolbar buttons (company logo + profile photo).
 let kHomeToolbarAvatarSize: CGFloat = 38
 
@@ -109,17 +120,24 @@ struct HomeView: View {
 						}
 					}
 				}
-				.padding(.vertical, 12)
+				// room for the pinned header (the page starts right under it)
+				.padding(.top, 62)
+				.padding(.bottom, 12)
 			}
-			.toolbar {
-				AvatarToolbarItem(placement: .topBarLeading) {
+			.background(AppTheme.background.ignoresSafeArea())
+			// no navigation bar and no dark "curtain" under the status bar: the title and the profile
+			// button are drawn by the overlay below and never move while the page scrolls
+			.toolbar(.hidden, for: .navigationBar)
+			.modifier(NoTopScrollEdgeEffect())
+			.overlay(alignment: .top) {
+				HStack(alignment: .center) {
 					Text(.localized("Today"))
 						.font(.system(size: 30, weight: .bold))
-						.foregroundStyle(.primary)
+						.foregroundStyle(.white)
+						.shadow(color: .black.opacity(0.55), radius: 6, x: 0, y: 1)
 						.lineLimit(1)
 						.fixedSize(horizontal: true, vertical: false)
-				}
-				AvatarToolbarItem(placement: .topBarTrailing) {
+					Spacer(minLength: 0)
 					Button {
 						_isProfilePresenting = true
 					} label: {
@@ -127,6 +145,8 @@ struct HomeView: View {
 					}
 					.buttonStyle(.plain)
 				}
+				.padding(.horizontal, 16)
+				.padding(.top, 4)
 			}
 			.sheet(isPresented: $_isProfilePresenting) {
 				ProfileView()

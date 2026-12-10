@@ -114,6 +114,11 @@ struct LibraryView: View {
 					}
 				}
 			}
+			// import / download progress: in front, at the top of the Library (interactive card)
+			.safeAreaInset(edge: .top, spacing: 8) {
+				ImportProgressCard(downloadManager: downloadManager)
+					.padding(.horizontal, 16)
+			}
 			.searchable(text: $_searchText, placement: .platform())
 			.compatSearchScopes($_selectedScope) {
 				ForEach(Scope.allCases, id: \.displayName) { scope in
@@ -237,6 +242,8 @@ struct LibraryView: View {
 			.onChange(of: updateManager.isChecking) { isChecking in
 				_handleUpdateCheckStateChange(isChecking)
 			}
+			.onAppear { LibraryPresence.shared.isOpen = true }
+			.onDisappear { LibraryPresence.shared.isOpen = false }
 		}
 	}
 }
