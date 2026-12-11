@@ -70,23 +70,36 @@ struct PinnedTopBarModifier<Bar: View>: ViewModifier {
 
 	func body(content: Content) -> some View {
 		ZStack(alignment: .top) {
+			// the page fades out softly under the bar (no black block, nothing drawn behind the
+			// bar): the text and the banners never run over the title / the buttons
 			content
-			// solid black behind the bar (status bar included) so nothing of the page can show
-			// through or pass over the title / the buttons while scrolling
+				.mask(alignment: .top) {
+					// not while an app page is open: its picture must not fade at the top
+					if _tracker.count == 0 { _TopFadeMask() } else { Color.black.ignoresSafeArea() }
+				}
 			bar
-				.background(alignment: .top) {
-					AppTheme.background.ignoresSafeArea(edges: .top)
-				}
-				.overlay(alignment: .bottom) {
-					LinearGradient(colors: [AppTheme.background, AppTheme.background.opacity(0)],
-								   startPoint: .top, endPoint: .bottom)
-						.frame(height: 10)
-						.offset(y: 10)
-						.allowsHitTesting(false)
-				}
 				.opacity(_tracker.count > 0 ? 0 : 1)
 				.allowsHitTesting(_tracker.count == 0)
 		}
+	}
+}
+
+/// Transparent over the status bar + the pinned bar, then a short soft fade into the page.
+private struct _TopFadeMask: View {
+	private var _topInset: CGFloat {
+		UIApplication.shared.connectedScenes
+			.compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets.top }
+			.first ?? 54
+	}
+
+	var body: some View {
+		VStack(spacing: 0) {
+			Color.clear.frame(height: _topInset + 38)
+			LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+				.frame(height: 26)
+			Color.black
+		}
+		.ignoresSafeArea()
 	}
 }
 

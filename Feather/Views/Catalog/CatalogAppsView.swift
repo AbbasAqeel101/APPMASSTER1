@@ -171,7 +171,6 @@ struct CatalogAppsView: View {
 		.padding(.top, 2)
 		.padding(.bottom, 2)
 		.frame(maxWidth: .infinity)
-		.background(AppTheme.background.ignoresSafeArea(edges: .top))
 	}
 
 	@ViewBuilder
