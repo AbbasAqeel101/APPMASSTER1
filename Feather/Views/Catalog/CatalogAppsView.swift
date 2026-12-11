@@ -22,6 +22,7 @@ struct CatalogAppsView: View {
 	@State private var _selectedCategory: String?
 	@State private var _isLibraryPresenting = false
 	@State private var _limit = 60
+	@StateObject private var _topBlur = TopBlurState()
 
 	@FetchRequest(
 		entity: AltSource.entity(),
@@ -113,7 +114,9 @@ struct CatalogAppsView: View {
 						}
 					}
 					.padding(.bottom, 24)
+					.topOffsetProbe()
 				}
+				.tracksTopOffset(_topBlur)
 				.onChange(of: _selectedCategory) { _ in _limit = 60 }
 				.overlay {
 					if visible.isEmpty {
@@ -125,7 +128,10 @@ struct CatalogAppsView: View {
 					await TabBannersStore.shared.refresh()
 				}
 				// the page starts under the buttons bar (drawn outside, see pinnedTopBar below)
-				.belowPinnedHeader()
+				// the page starts under the buttons (they scroll away with it, see scrollAwayTopBar)
+				.safeAreaInset(edge: .top, spacing: 0) {
+					Color.clear.frame(height: 52)
+				}
 			.background(AppTheme.background.ignoresSafeArea())
 			// no gray bar: the page is plain black like the App Store
 			.toolbar(.hidden, for: .navigationBar)
@@ -135,7 +141,7 @@ struct CatalogAppsView: View {
 		}
 		// the download button and the bell are drawn OUTSIDE the navigation stack and the scroll
 		// view: they stay exactly where they are, while scrolling and while pulling to refresh
-		.pinnedTopBar { _fixedButtons }
+		.scrollAwayTopBar(state: _topBlur) { _fixedButtons }
 		.task(id: Array(_sources)) {
 			await viewModel.fetchSources(_sources)
 		}

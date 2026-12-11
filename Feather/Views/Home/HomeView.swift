@@ -66,6 +66,72 @@ final class PushedDetailTracker: ObservableObject {
 /// `pinnedHeaderSpace`), so nothing of the page can ever pass behind or over the buttons.
 let kPinnedBarHeight: CGFloat = 50
 
+/// How far the page has been scrolled up (0 at rest, never negative: pulling the page DOWN
+/// does not count, so the header stays exactly where it is).
+final class TopBlurState: ObservableObject {
+	@Published var offset: CGFloat = 0
+	var baseline: CGFloat?
+}
+
+private struct _TopOffsetKey: PreferenceKey {
+	static var defaultValue: CGFloat? = nil
+	static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
+}
+
+extension View {
+	/// Put on the ScrollView: reports the scroll distance into `state`.
+	func tracksTopOffset(_ state: TopBlurState) -> some View {
+		self
+			.coordinateSpace(name: "amTopScroll")
+			.onPreferenceChange(_TopOffsetKey.self) { value in
+				guard let value else { return }
+				if state.baseline == nil { state.baseline = value }
+				let v = max(0, (state.baseline ?? value) - value)
+				if abs(state.offset - v) > 0.5 { state.offset = v }
+			}
+	}
+
+	/// Put on the content INSIDE the ScrollView (its top edge is what is measured).
+	func topOffsetProbe() -> some View {
+		background(
+			GeometryReader { proxy in
+				Color.clear.preference(key: _TopOffsetKey.self,
+									   value: proxy.frame(in: .named("amTopScroll")).minY)
+			}
+		)
+	}
+
+	/// A header that behaves like the App Store's "Today": it never moves down when the page is
+	/// pulled down, and when the page is scrolled it leaves upwards together with it.
+	func scrollAwayTopBar<Bar: View>(state: TopBlurState, @ViewBuilder _ bar: () -> Bar) -> some View {
+		modifier(ScrollAwayTopBarModifier(state: state, bar: bar()))
+	}
+}
+
+private struct _FollowsScroll<Content: View>: View {
+	@ObservedObject var state: TopBlurState
+	let content: Content
+	var body: some View { content.offset(y: -state.offset) }
+}
+
+struct ScrollAwayTopBarModifier<Bar: View>: ViewModifier {
+	@ObservedObject private var _tracker = PushedDetailTracker.shared
+	let state: TopBlurState
+	let bar: Bar
+
+	func body(content: Content) -> some View {
+		ZStack(alignment: .top) {
+			content
+			_FollowsScroll(state: state, content:
+				bar
+					.frame(height: kPinnedBarHeight)
+					.opacity(_tracker.count > 0 ? 0 : 1)
+					.allowsHitTesting(_tracker.count == 0)
+			)
+		}
+	}
+}
+
 /// A bar drawn OUTSIDE the navigation stack and its scroll view: it cannot move with the
 /// page, not while scrolling and not while pulling down to refresh.
 struct PinnedTopBarModifier<Bar: View>: ViewModifier {
@@ -135,6 +201,7 @@ struct HomeView: View {
 	@StateObject private var viewModel = SourcesViewModel.shared
 	@ObservedObject private var _layoutStore = HomeLayoutStore.shared
 	@State private var _isProfilePresenting = false
+	@StateObject private var _topBlur = TopBlurState()
 
 	@FetchRequest(
 		entity: AltSource.entity(),
@@ -164,10 +231,11 @@ struct HomeView: View {
 					}
 				}
 				// room for the pinned header (the page starts right under it)
-				.padding(.top, 6)
+				.padding(.top, 62)
 				.padding(.bottom, 12)
+				.topOffsetProbe()
 			}
-			.belowPinnedHeader()
+			.tracksTopOffset(_topBlur)
 			.background(AppTheme.background.ignoresSafeArea())
 			// no navigation bar and no dark "curtain" under the status bar: the title and the profile
 			// button are drawn by the overlay below and never move while the page scrolls
@@ -177,7 +245,7 @@ struct HomeView: View {
 				ProfileView()
 			}
 		}
-		.pinnedTopBar {
+		.scrollAwayTopBar(state: _topBlur) {
 			HStack(alignment: .center) {
 				Text(.localized("Today"))
 					.font(.system(size: 30, weight: .bold))
