@@ -71,7 +71,19 @@ struct PinnedTopBarModifier<Bar: View>: ViewModifier {
 	func body(content: Content) -> some View {
 		ZStack(alignment: .top) {
 			content
+			// solid black behind the bar (status bar included) so nothing of the page can show
+			// through or pass over the title / the buttons while scrolling
 			bar
+				.background(alignment: .top) {
+					AppTheme.background.ignoresSafeArea(edges: .top)
+				}
+				.overlay(alignment: .bottom) {
+					LinearGradient(colors: [AppTheme.background, AppTheme.background.opacity(0)],
+								   startPoint: .top, endPoint: .bottom)
+						.frame(height: 10)
+						.offset(y: 10)
+						.allowsHitTesting(false)
+				}
 				.opacity(_tracker.count > 0 ? 0 : 1)
 				.allowsHitTesting(_tracker.count == 0)
 		}

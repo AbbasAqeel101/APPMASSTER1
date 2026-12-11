@@ -172,14 +172,19 @@ fileprivate final class LoopingPlayerView: UIView {
 	private var _playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 	private var _player: AVQueuePlayer?
 	private var _looper: AVPlayerLooper?
+	/// what SwiftUI asks for (the card is the active one / is on screen)
 	private var _wantsPlay = false
+	/// what is really happening: wanted AND the app is in front AND the banner is really
+	/// in front of the person's eyes (not scrolled away, not on another tab, not under a sheet)
+	private var _isPlayingNow = false
+	private var _appActive = UIApplication.shared.applicationState == .active
+	private var _timer: Timer?
 	private var _bag = Set<AnyCancellable>()
 
 	func configure(url: URL) {
 		// the video has sound: play it through the playback session (works with the silent
 		// switch on) and let other apps' audio continue
 		try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
-		try? AVAudioSession.sharedInstance().setActive(true)
 
 		let player = AVQueuePlayer()
 		player.isMuted = true // the registry unmutes the one that should talk
@@ -189,62 +194,113 @@ fileprivate final class LoopingPlayerView: UIView {
 		_playerLayer.videoGravity = .resizeAspectFill
 		_player = player
 
-		// leaving the store and coming back: iOS pauses the player and detaches its picture,
-		// so it is re-attached and resumed here
+		// leaving the app: the sound stops AT ONCE (not after iOS suspends the app);
+		// coming back: it resumes only if the banner is still in front
 		let center = NotificationCenter.default
+		center.publisher(for: UIApplication.willResignActiveNotification)
+			.sink { [weak self] _ in self?._appActive = false; self?.evaluate() }
+			.store(in: &_bag)
+		center.publisher(for: UIApplication.didEnterBackgroundNotification)
+			.sink { [weak self] _ in self?._appActive = false; self?.evaluate() }
+			.store(in: &_bag)
 		center.publisher(for: UIApplication.didBecomeActiveNotification)
-			.sink { [weak self] _ in self?.resumeIfNeeded() }
+			.sink { [weak self] _ in self?._appActive = true; self?.reattachAndEvaluate() }
 			.store(in: &_bag)
 		center.publisher(for: UIApplication.willEnterForegroundNotification)
-			.sink { [weak self] _ in self?.resumeIfNeeded() }
+			.sink { [weak self] _ in self?.reattachAndEvaluate() }
 			.store(in: &_bag)
 		center.publisher(for: AVAudioSession.interruptionNotification)
 			.sink { [weak self] note in
 				if let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
 				   AVAudioSession.InterruptionType(rawValue: raw) == .ended {
-					self?.resumeIfNeeded()
+					self?.reattachAndEvaluate()
 				}
 			}
 			.store(in: &_bag)
+
+		// scrolling, switching tabs, opening the profile / a sheet: checked several times a second
+		let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.evaluate() }
+		RunLoop.main.add(timer, forMode: .common)
+		_timer = timer
+	}
+
+	func teardown() {
+		_timer?.invalidate()
+		_timer = nil
+		_wantsPlay = false
+		apply(false)
 	}
 
 	override func didMoveToWindow() {
 		super.didMoveToWindow()
-		if window != nil { resumeIfNeeded() }
+		evaluate()
 	}
 
-	private func resumeIfNeeded() {
-		guard _wantsPlay, let player = _player else { return }
-		// re-attach the player to the layer (the picture goes blank after a background trip)
-		_playerLayer.player = nil
-		_playerLayer.player = player
-		try? AVAudioSession.sharedInstance().setActive(true)
-		player.play()
-		// iOS sometimes ignores the first play() right after returning: ask again a moment later
-		DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-			guard let self, self._wantsPlay, let player = self._player, player.rate == 0 else { return }
-			player.play()
+	private func reattachAndEvaluate() {
+		// iOS detaches the picture after a background trip: re-attach it
+		if let player = _player {
+			_playerLayer.player = nil
+			_playerLayer.player = player
 		}
+		evaluate()
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.evaluate() }
 	}
 
-	func setPlaying(_ playing: Bool) {
-		if playing == _wantsPlay {
-			// already supposed to be playing: just make sure iOS did not leave it paused
-			if playing, let player = _player, player.rate == 0 { player.play() }
+	/// Is this banner really in front of the person right now?
+	private var _isReallyVisible: Bool {
+		guard let window, window.windowScene?.activationState != .background else { return false }
+		// hidden / transparent (another tab, a faded page)
+		var node: UIView? = self
+		while let view = node {
+			if view.isHidden || view.alpha < 0.05 { return false }
+			node = view.superview
+		}
+		// covered by a sheet (profile, library, notifications...) that is not the one holding us
+		if let root = window.rootViewController {
+			var top = root
+			while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+			if top !== root, !isDescendant(of: top.view) { return false }
+		}
+		// scrolled away: at least half of the banner must be inside the free area of the screen
+		// (between the pinned top bar and the tab bar)
+		let frame = convert(bounds, to: window)
+		guard frame.width > 1, frame.height > 1 else { return false }
+		let free = window.bounds.inset(by: UIEdgeInsets(top: window.safeAreaInsets.top + 50, left: 0, bottom: 90, right: 0))
+		let shown = frame.intersection(free)
+		guard !shown.isNull else { return false }
+		return shown.width * shown.height >= frame.width * frame.height * 0.5
+	}
+
+	private func evaluate() {
+		apply(_wantsPlay && _appActive && _isReallyVisible)
+	}
+
+	private func apply(_ playing: Bool) {
+		guard let player = _player else { return }
+		if playing == _isPlayingNow {
+			// already as wanted: just make sure iOS did not leave it paused
+			if playing, player.rate == 0 { player.play() }
 			return
 		}
-		_wantsPlay = playing
+		_isPlayingNow = playing
 		if playing {
-			_player?.play()
+			try? AVAudioSession.sharedInstance().setActive(true)
+			player.play()
 			Task { @MainActor in VideoSound.shared.started(self) }
 		} else {
-			_player?.pause()
+			player.pause()
+			player.isMuted = true // silent at once, whatever happens next
 			Task { @MainActor in VideoSound.shared.stopped(self) }
 		}
 	}
 
+	func setPlaying(_ playing: Bool) {
+		_wantsPlay = playing
+		evaluate()
+	}
+
 	func setMuted(_ muted: Bool) {
-		_player?.isMuted = muted
+		_player?.isMuted = muted || !_isPlayingNow
 	}
 }
 
@@ -265,7 +321,7 @@ private struct LoopingVideoView: UIViewRepresentable {
 	}
 
 	static func dismantleUIView(_ uiView: UIView, coordinator: ()) {
-		(uiView as? LoopingPlayerView)?.setPlaying(false)
+		(uiView as? LoopingPlayerView)?.teardown()
 	}
 }
 

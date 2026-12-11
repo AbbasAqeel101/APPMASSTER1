@@ -220,14 +220,16 @@ extension SourceAppsDetailView {
 		ZStack {
 			if let heroURL = app.heroURL {
 				// the app's own App Store background: sharp, centre-cropped like the App Store
-				LazyImage(url: heroURL) { state in
+				// same request as the background prefetch (HeroImages), so it comes from the cache
+				LazyImage(request: HeroImages.request(heroURL)) { state in
 					if let image = state.image {
 						image.resizable()
 							.aspectRatio(contentMode: .fill)
 							.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
 							.clipped()
 					} else {
-						standardHeader
+						// plain black while it loads (no grey placeholder flash)
+						Color.black
 					}
 				}
 			} else if let iconURL = app.iconURL ?? source.currentIconURL {

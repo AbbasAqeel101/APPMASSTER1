@@ -9,6 +9,72 @@ import Foundation
 import AltSourceKit
 import SwiftUI
 import NimbleJSON
+import Nuke
+import NukeUI
+
+// MARK: - App Store backgrounds (hero images)
+/// The background of an app page is downloaded BEFORE the page is opened: as soon as the catalog
+/// is on screen, every background is fetched quietly (3 at a time) into the image cache, so the
+/// page shows it at once. The page uses the very same request, so it hits that cache.
+enum HeroImages {
+	/// width in points: about the screen width, so the picture is small to decode and sharp enough
+	static let width: CGFloat = 430
+
+	static func request(_ url: URL) -> ImageRequest {
+		var request = ImageRequest(url: url, processors: [.resize(width: width)])
+		request.priority = .normal
+		return request
+	}
+
+	private static let _lock = NSLock()
+	private static var _queued = Set<URL>()
+
+	static func prefetch(_ repositories: [ASRepository]) {
+		var fresh: [URL] = []
+		_lock.lock()
+		for repo in repositories {
+			for app in repo.apps {
+				if let url = app.heroURL, _queued.insert(url).inserted { fresh.append(url) }
+			}
+		}
+		_lock.unlock()
+		guard !fresh.isEmpty else { return }
+
+		let queue = _URLQueue(fresh)
+		Task.detached(priority: .utility) {
+			// let the home screen load first
+			try? await Task.sleep(nanoseconds: 1_500_000_000)
+			await withTaskGroup(of: Void.self) { group in
+				for _ in 0..<3 {
+					group.addTask {
+						while let url = queue.next() {
+							await HeroImages._load(url)
+						}
+					}
+				}
+			}
+		}
+	}
+
+	private final class _URLQueue: @unchecked Sendable {
+		private let _lock = NSLock()
+		private var _items: [URL]
+		init(_ items: [URL]) { _items = items.reversed() }
+		func next() -> URL? {
+			_lock.lock(); defer { _lock.unlock() }
+			return _items.popLast()
+		}
+	}
+
+	private static func _load(_ url: URL) async {
+		var lowPriority = HeroImages.request(url)
+		lowPriority.priority = .low
+		let job = lowPriority
+		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+			ImagePipeline.shared.loadImage(with: job) { _ in continuation.resume() }
+		}
+	}
+}
 
 // MARK: - Class
 final class SourcesViewModel: ObservableObject {
@@ -19,7 +85,9 @@ final class SourcesViewModel: ObservableObject {
 	private let _dataService = NBFetchService()
 	
 	var isFinished = true
-	@Published var sources: [AltSource: ASRepository] = [:]
+	@Published var sources: [AltSource: ASRepository] = [:] {
+		didSet { HeroImages.prefetch(Array(sources.values)) }
+	}
 	
 	// MARK: Disk cache
 	//

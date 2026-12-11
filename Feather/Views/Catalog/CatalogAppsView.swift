@@ -160,9 +160,9 @@ struct CatalogAppsView: View {
 				NotificationBellButton(circled: true)
 			}
 			.padding(.horizontal, 6)
-			.background(Capsule().fill(Color.white.opacity(0.14)))
-			.background(Capsule().fill(.ultraThinMaterial))
-			.overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+			// dark grey / near black, like the Library's own buttons pill
+			.background(Capsule().fill(Color(white: 0.11)))
+			.overlay(Capsule().strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
 			Spacer(minLength: 0)
 		}
 		// always on the physical left side, whatever the language direction is
