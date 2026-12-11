@@ -70,13 +70,12 @@ struct PinnedTopBarModifier<Bar: View>: ViewModifier {
 
 	func body(content: Content) -> some View {
 		ZStack(alignment: .top) {
-			// the page fades out softly under the bar (no black block, nothing drawn behind the
-			// bar): the text and the banners never run over the title / the buttons
 			content
-				.mask(alignment: .top) {
-					// not while an app page is open: its picture must not fade at the top
-					if _tracker.count == 0 { _TopFadeMask() } else { Color.black.ignoresSafeArea() }
-				}
+			// like the App Store's bar: the page passes behind the buttons BLURRED
+			// (no black block, no dark fade), the blur fades out smoothly downwards
+			_TopBlurStrip()
+				.opacity(_tracker.count > 0 ? 0 : 1)
+				.allowsHitTesting(false)
 			bar
 				.opacity(_tracker.count > 0 ? 0 : 1)
 				.allowsHitTesting(_tracker.count == 0)
@@ -84,8 +83,9 @@ struct PinnedTopBarModifier<Bar: View>: ViewModifier {
 	}
 }
 
-/// Transparent over the status bar + the pinned bar, then a short soft fade into the page.
-private struct _TopFadeMask: View {
+/// A blur (the system material) over the status bar + the pinned bar, strongest at the very top
+/// and fading to nothing just below the buttons.
+private struct _TopBlurStrip: View {
 	private var _topInset: CGFloat {
 		UIApplication.shared.connectedScenes
 			.compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets.top }
@@ -93,13 +93,21 @@ private struct _TopFadeMask: View {
 	}
 
 	var body: some View {
-		VStack(spacing: 0) {
-			Color.clear.frame(height: _topInset + 38)
-			LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-				.frame(height: 26)
-			Color.black
-		}
-		.ignoresSafeArea()
+		let solid = _topInset + 44
+		let fade: CGFloat = 26
+		Rectangle()
+			.fill(.ultraThinMaterial)
+			.environment(\.colorScheme, .dark)
+			.frame(height: solid + fade)
+			.mask(
+				VStack(spacing: 0) {
+					Color.black.frame(height: solid)
+					LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+						.frame(height: fade)
+				}
+			)
+			.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+			.ignoresSafeArea()
 	}
 }
 
