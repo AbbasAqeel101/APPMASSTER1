@@ -62,6 +62,10 @@ final class PushedDetailTracker: ObservableObject {
 	@Published var count = 0
 }
 
+/// Height of the pinned header band. The page itself starts BELOW it (real layout, see
+/// `pinnedHeaderSpace`), so nothing of the page can ever pass behind or over the buttons.
+let kPinnedBarHeight: CGFloat = 50
+
 /// A bar drawn OUTSIDE the navigation stack and its scroll view: it cannot move with the
 /// page, not while scrolling and not while pulling down to refresh.
 struct PinnedTopBarModifier<Bar: View>: ViewModifier {
@@ -71,49 +75,27 @@ struct PinnedTopBarModifier<Bar: View>: ViewModifier {
 	func body(content: Content) -> some View {
 		ZStack(alignment: .top) {
 			content
-			// like the App Store's bar: the page passes behind the buttons BLURRED
-			// (no black block, no dark fade), the blur fades out smoothly downwards
-			_TopBlurStrip()
-				.opacity(_tracker.count > 0 ? 0 : 1)
-				.allowsHitTesting(false)
 			bar
+				.frame(height: kPinnedBarHeight)
 				.opacity(_tracker.count > 0 ? 0 : 1)
 				.allowsHitTesting(_tracker.count == 0)
 		}
 	}
 }
 
-/// A blur (the system material) over the status bar + the pinned bar, strongest at the very top
-/// and fading to nothing just below the buttons.
-private struct _TopBlurStrip: View {
-	private var _topInset: CGFloat {
-		UIApplication.shared.connectedScenes
-			.compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets.top }
-			.first ?? 54
-	}
-
-	var body: some View {
-		let solid = _topInset + 44
-		let fade: CGFloat = 26
-		Rectangle()
-			.fill(.ultraThinMaterial)
-			.environment(\.colorScheme, .dark)
-			.frame(height: solid + fade)
-			.mask(
-				VStack(spacing: 0) {
-					Color.black.frame(height: solid)
-					LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-						.frame(height: fade)
-				}
-			)
-			.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-			.ignoresSafeArea()
-	}
-}
-
 extension View {
 	func pinnedTopBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
 		modifier(PinnedTopBarModifier(bar: bar()))
+	}
+
+	/// Puts the page BELOW the pinned header band: the scroll view's own edge is the cut line,
+	/// so banners disappear exactly there and never reach the title / buttons.
+	func belowPinnedHeader() -> some View {
+		VStack(spacing: 0) {
+			Color.clear.frame(height: kPinnedBarHeight)
+			self
+		}
+		.background(AppTheme.background.ignoresSafeArea())
 	}
 }
 
@@ -182,9 +164,10 @@ struct HomeView: View {
 					}
 				}
 				// room for the pinned header (the page starts right under it)
-				.padding(.top, 62)
+				.padding(.top, 6)
 				.padding(.bottom, 12)
 			}
+			.belowPinnedHeader()
 			.background(AppTheme.background.ignoresSafeArea())
 			// no navigation bar and no dark "curtain" under the status bar: the title and the profile
 			// button are drawn by the overlay below and never move while the page scrolls

@@ -125,9 +125,7 @@ struct CatalogAppsView: View {
 					await TabBannersStore.shared.refresh()
 				}
 				// the page starts under the buttons bar (drawn outside, see pinnedTopBar below)
-				.safeAreaInset(edge: .top, spacing: 0) {
-					Color.clear.frame(height: 52)
-				}
+				.belowPinnedHeader()
 			.background(AppTheme.background.ignoresSafeArea())
 			// no gray bar: the page is plain black like the App Store
 			.toolbar(.hidden, for: .navigationBar)
