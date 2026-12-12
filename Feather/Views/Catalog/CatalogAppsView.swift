@@ -22,7 +22,9 @@ struct CatalogAppsView: View {
 	@State private var _selectedCategory: String?
 	@State private var _isLibraryPresenting = false
 	@State private var _limit = 60
-	@StateObject private var _topBlur = TopBlurState()
+	// @State (not @StateObject): the scroll offset must NOT re-run this whole page on every frame;
+	// only the pinned bar observes it
+	@State private var _topBlur = TopBlurState()
 
 	@FetchRequest(
 		entity: AltSource.entity(),

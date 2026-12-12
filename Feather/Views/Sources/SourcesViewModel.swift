@@ -43,9 +43,9 @@ enum HeroImages {
 		let queue = _URLQueue(fresh)
 		Task.detached(priority: .utility) {
 			// let the home screen load first
-			try? await Task.sleep(nanoseconds: 1_500_000_000)
+			try? await Task.sleep(nanoseconds: 8_000_000_000)
 			await withTaskGroup(of: Void.self) { group in
-				for _ in 0..<3 {
+				for _ in 0..<2 {
 					group.addTask {
 						while let url = queue.next() {
 							await HeroImages._load(url)
@@ -123,15 +123,32 @@ final class SourcesViewModel: ObservableObject {
 		try? data.write(to: file, options: .atomic)
 	}
 
-	/// Downloads one source; the raw answer is kept on disk when it is a valid repository.
-	private static func _download(_ url: URL, cacheKey: URL) async -> ASRepository? {
-		var request = URLRequest(url: url)
-		request.timeoutInterval = 40
-		guard let (data, response) = try? await URLSession.shared.data(for: request),
-			  (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
-			  let repo = try? JSONDecoder().decode(ASRepository.self, from: data) else { return nil }
-		_writeCache(data, for: cacheKey)
-		return repo
+	private static let _session: URLSession = {
+		let config = URLSessionConfiguration.default
+		config.timeoutIntervalForRequest = 12      // no data for 12 s = try again (instead of waiting 40 s)
+		config.timeoutIntervalForResource = 90
+		config.requestCachePolicy = .reloadIgnoringLocalCacheData
+		return URLSession(configuration: config)
+	}()
+
+	/// Downloads one source (up to 4 tries, so one slow/hung connection never leaves the store
+	/// on a black screen); the raw answer is kept on disk when it is a valid repository.
+	private static func _download(_ url: URL, cacheKey: URL, attempts: Int = 4) async -> ASRepository? {
+		for attempt in 0..<attempts {
+			if Task.isCancelled { return nil }
+			var request = URLRequest(url: url)
+			request.timeoutInterval = 12
+			if let (data, response) = try? await _session.data(for: request),
+			   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
+			   let repo = try? JSONDecoder().decode(ASRepository.self, from: data) {
+				_writeCache(data, for: cacheKey)
+				return repo
+			}
+			if attempt < attempts - 1 {
+				try? await Task.sleep(nanoseconds: UInt64(attempt + 1) * 1_000_000_000)
+			}
+		}
+		return nil
 	}
 
 	func fetchSources(_ sources: FetchedResults<AltSource>, refresh: Bool = false, batchSize: Int = 4) async {
@@ -146,11 +163,19 @@ final class SourcesViewModel: ObservableObject {
 
 		let sourcesArray = Array(sources)
 
-		// 1) the copy saved on the device appears immediately
-		await MainActor.run {
-			for source in sourcesArray where self.sources[source] == nil {
-				if let url = source.sourceURL, let cached = Self._readCache(url) {
-					self.sources[source] = cached
+		// 1) the copy saved on the device appears immediately (decoded OFF the main thread, so the
+		//    screen never freezes while a big catalog is read)
+		let pending: [(AltSource, URL)] = await MainActor.run {
+			sourcesArray.compactMap { source in
+				guard self.sources[source] == nil, let url = source.sourceURL else { return nil }
+				return (source, url)
+			}
+		}
+		for (source, url) in pending {
+			let cached = await Task.detached(priority: .userInitiated) { Self._readCache(url) }.value
+			if let cached {
+				await MainActor.run {
+					if self.sources[source] == nil { self.sources[source] = cached }
 				}
 			}
 		}

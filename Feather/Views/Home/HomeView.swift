@@ -201,7 +201,8 @@ struct HomeView: View {
 	@StateObject private var viewModel = SourcesViewModel.shared
 	@ObservedObject private var _layoutStore = HomeLayoutStore.shared
 	@State private var _isProfilePresenting = false
-	@StateObject private var _topBlur = TopBlurState()
+	// @State (not @StateObject): the scroll offset must NOT re-run the whole Home on every frame
+	@State private var _topBlur = TopBlurState()
 
 	@FetchRequest(
 		entity: AltSource.entity(),

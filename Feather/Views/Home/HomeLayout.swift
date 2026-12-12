@@ -866,6 +866,30 @@ struct HomeAppsRowSection: View {
 	}
 }
 
+/// One card per page, snapped with the same 16 pt margin on both sides (iOS 17+; older systems
+/// scroll freely, the card width and gap are the same).
+private struct ListsPagingLayout: ViewModifier {
+	func body(content: Content) -> some View {
+		if #available(iOS 17.0, *) {
+			content.scrollTargetLayout()
+		} else {
+			content.padding(.horizontal, 16)
+		}
+	}
+}
+
+private struct ListsPagingBehavior: ViewModifier {
+	func body(content: Content) -> some View {
+		if #available(iOS 17.0, *) {
+			content
+				.contentMargins(.horizontal, 16, for: .scrollContent)
+				.scrollTargetBehavior(.viewAligned)
+		} else {
+			content
+		}
+	}
+}
+
 // MARK: - Lists (App Store style cards: dark card, apps with a short line and an Install pill)
 struct HomeListsSection: View {
 	let block: HomeLayoutBlock
@@ -883,15 +907,18 @@ struct HomeListsSection: View {
 			let columns: [[ASRepository.App]] = stride(from: 0, to: apps.count, by: 4).map { start in
 				Array(apps[start..<min(start + 4, apps.count)])
 			}
-			let cardWidth = UIScreen.main.bounds.width - 48
+			// exactly as wide as the moving-icons card (screen width minus the 16 pt side margins)
+			let cardWidth = UIScreen.main.bounds.width - 32
 			ScrollView(.horizontal, showsIndicators: false) {
-				LazyHStack(alignment: .top, spacing: 14) {
+				// the gap is wider than the side margin, so the next card never peeks in at the edge
+				LazyHStack(alignment: .top, spacing: 36) {
 					ForEach(Array(columns.enumerated()), id: \.offset) { _, column in
 						_card(column, width: cardWidth)
 					}
 				}
-				.padding(.horizontal)
+				.modifier(ListsPagingLayout())
 			}
+			.modifier(ListsPagingBehavior())
 		}
 	}
 
@@ -944,13 +971,13 @@ struct HomeListsSection: View {
 		if let iconURL = app.iconURL {
 			LazyImage(url: iconURL) { state in
 				if let image = state.image {
-					image.appIconStyle(size: 56)
+					image.appIconStyle(size: 64)
 				} else {
-					Image("App_Unknown").appIconStyle(size: 56)
+					Image("App_Unknown").appIconStyle(size: 64)
 				}
 			}
 		} else {
-			Image("App_Unknown").appIconStyle(size: 56)
+			Image("App_Unknown").appIconStyle(size: 64)
 		}
 	}
 }
