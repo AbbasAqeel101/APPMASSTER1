@@ -427,7 +427,7 @@ private struct GIFView: View {
 
 	init(url: URL) {
 		self.url = url
-		_image = State(initialValue: GIFLoader.cached(url))
+		self.__image = State(initialValue: GIFLoader.cached(url))
 	}
 
 	var body: some View {

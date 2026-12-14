@@ -29,7 +29,7 @@ final class StoreGate: ObservableObject {
 		case allowed
 	}
 
-	enum Problem: Equatable {
+	enum Problem: Error, Equatable {
 		case noDevice        // the profile was not installed (yet)
 		case noSubscription  // UDID is not registered on the platform
 		case inactive        // registered, but the subscription is not active
