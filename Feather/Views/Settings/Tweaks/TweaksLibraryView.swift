@@ -3,8 +3,8 @@
 //  AppMaster
 //
 //  Profile > Features > Modifications (التعديلات): the dylibs the owner uploads from the
-//  dashboard, each with its description and a download button that saves the file to the
-//  device (Files).
+//  dashboard, each with its description. v58: no download button — subscribers can read the
+//  modifications but cannot save / own the file.
 //
 
 import SwiftUI
@@ -37,7 +37,7 @@ struct TweaksLibraryView: View {
 						TweakLibraryRow(tweak: tweak, library: _library)
 					}
 				} footer: {
-					Text(.localized("Tap a description to read it in full. Use the download button to save the file to your device."))
+					Text(.localized("Tap a description to read it in full."))
 				}
 				.appRowBackground()
 			}
@@ -47,14 +47,13 @@ struct TweaksLibraryView: View {
 	}
 }
 
-// MARK: - Row (name + description + download)
+// MARK: - Row (name + description)
 struct TweakLibraryRow: View {
 	let tweak: StoreTweak
 	@ObservedObject var library: TweaksLibrary
 
 	var body: some View {
-		// the file icon sits beside the name, the description stays under them,
-		// and the download button is centred in the row
+		// the file icon sits beside the name, the description stays under them
 		HStack(alignment: .center, spacing: 12) {
 			VStack(alignment: .leading, spacing: 8) {
 				HStack(spacing: 10) {
@@ -69,22 +68,6 @@ struct TweakLibraryRow: View {
 				}
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
-
-			Button {
-				library.saveToDevice(tweak)
-			} label: {
-				if library.busy.contains(tweak.id) {
-					ProgressView()
-						.frame(width: 30, height: 30)
-				} else {
-					Image(systemName: "arrow.down.circle.fill")
-						.font(.system(size: 26))
-						.foregroundStyle(Color.accentColor)
-						.frame(width: 30, height: 30)
-				}
-			}
-			.buttonStyle(.plain)
-			.disabled(library.busy.contains(tweak.id))
 		}
 		.padding(.vertical, 4)
 	}

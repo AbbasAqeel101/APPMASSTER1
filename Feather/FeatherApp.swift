@@ -48,9 +48,39 @@ struct FeatherApp: App {
 		}
 	}
 	
+	@StateObject private var gate = StoreGate.shared
+
 	var body: some Scene {
 		WindowGroup {
+			// AppMaster v58: the store is locked until this device's UDID is registered on the
+			// platform with an active subscription (see StoreGate). Nothing of the store loads before.
+			Group {
+				if gate.isAllowed {
+					_mainContent
+				} else {
+					StoreGateView(gate: gate)
+				}
+			}
+			.environment(\.locale, _locale)
+			.environment(\.layoutDirection, _layoutDirection)
+			.onOpenURL { url in
+				if url.scheme?.lowercased() == "appmaster", url.host?.lowercased() == "verified" {
+					gate.handleVerifiedURL()
+				}
+			}
+			.onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+				gate.appBecameActive()
+			}
+			.task { gate.appBecameActive() }
+		}
+	}
+
+	@ViewBuilder
+	private var _mainContent: some View {
 			VariedTabbarView()
+				// AppMaster v58: the Apps / Games banners (and their pictures / videos) start loading as soon as
+				// the store opens, so they are already there when the tab is entered for the first time
+				.task { await TabBannersStore.shared.refresh() }
 				.environment(\.managedObjectContext, storage.context)
 				.onOpenURL(perform: _handleURL)
 				// imports started from the Library: a card in front of everything (not a bar behind the page)
@@ -140,7 +170,6 @@ struct FeatherApp: App {
 				
 				UIApplication.topViewController()?.view.window?.tintColor = UIColor(Color(hex: UserDefaults.standard.string(forKey: "Feather.userTintColor") ?? "#848ef9"))
 			}
-		}
 	}
 	
 	/// true = the install window stays hidden (installation method "Server" + fully local)

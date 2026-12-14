@@ -102,28 +102,37 @@ extension Storage {
 	/// Returns `nil` for wildcard profiles (`TEAMID.*` / `TEAMID.com.foo.*`) because they
 	/// accept any matching bundle identifier and there is nothing specific to match.
 	func getCertificateAppIdentifier(for cert: CertificatePair) -> String? {
+		Self.appIdentifier(from: getProvisionFileDecoded(for: cert))
+	}
+	
+	/// App ID of the provisioning profile embedded in THIS store (the profile of the certificate the
+	/// store itself was installed with, i.e. the subscriber's certificate). Used by "Match Certificate
+	/// Identifier" when no certificate is selected on the Customize screen.
+	static func embeddedAppIdentifier() -> String? {
+		guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") else {
+			return nil
+		}
+		return appIdentifier(from: CertificateReader(url).decoded)
+	}
+	
+	/// `application-identifier` is always "<PREFIX>.<bundle id>" and the prefix (team ID, e.g.
+	/// 3Z654PH6LH) never contains a dot, so everything up to and including the first dot is dropped.
+	/// Wildcard profiles (`TEAMID.*`) return `nil`: there is nothing specific to match.
+	static func appIdentifier(from decoded: Certificate?) -> String? {
 		guard
-			let decoded = getProvisionFileDecoded(for: cert),
+			let decoded,
 			let full = (decoded.Entitlements?["application-identifier"]?.value as? String)?
 				.trimmingCharacters(in: .whitespacesAndNewlines),
-			!full.isEmpty
+			!full.isEmpty,
+			let dot = full.firstIndex(of: ".")
 		else {
 			return nil
 		}
 		
-		// `application-identifier` is always "<PREFIX>.<bundle id>" and the prefix
-		// (team ID, e.g. 3Z654PH6LH) never contains a dot, so drop everything up to
-		// and including the first dot. The result starts with "app." / "com." / ...
-		guard let dot = full.firstIndex(of: ".") else {
-			return nil
-		}
-		
 		let identifier = String(full[full.index(after: dot)...])
-		
 		guard !identifier.isEmpty, !identifier.contains("*") else {
 			return nil
 		}
-		
 		return identifier
 	}
 	

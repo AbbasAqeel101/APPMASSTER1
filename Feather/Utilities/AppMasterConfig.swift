@@ -24,17 +24,10 @@ enum AppMasterConfig {
 	/// Public endpoint (Supabase Edge Function) that returns the notifications
 	/// you publish from the platform. Shown behind the bell button.
 	static let notificationsURL = "https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/app-notifications"
-
-	/// Base of the shareable referral link shown in Profile > Profile.
-	/// TODO: point this at the real dashboard/website link once the referral
-	/// system is wired to the platform (login + tracking).
-	static let referralBaseURL = "https://t.me/auuua1"
 }
 
 // MARK: - Local profile (name is stored via @AppStorage, photo + referral code live here)
 enum AppMasterProfile {
-	private static let _referralKey = "AppMaster.referralCode"
-
 	private static var _photoURL: URL {
 		URL.applicationSupportDirectory.appendingPathComponent("AppMasterProfile.jpg")
 	}
@@ -56,21 +49,10 @@ enum AppMasterProfile {
 		try? FileManager.default.removeFileIfNeeded(at: _photoURL)
 	}
 
-	/// Stable, locally generated code for this install.
+	/// The subscriber's own referral code (letters + digits). It lives on the platform (it is the
+	/// code the subscriber gets in the dashboard) and is cached here by StoreGate after the
+	/// subscription check. Empty until the first successful check.
 	static var referralCode: String {
-		if let existing = UserDefaults.standard.string(forKey: _referralKey), !existing.isEmpty {
-			return existing
-		}
-		let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-		var code = ""
-		for _ in 0..<8 {
-			code.append(alphabet[Int.random(in: 0..<alphabet.count)])
-		}
-		UserDefaults.standard.set(code, forKey: _referralKey)
-		return code
-	}
-
-	static var referralLink: String {
-		"\(AppMasterConfig.referralBaseURL)?ref=\(referralCode)"
+		UserDefaults.standard.string(forKey: StoreGate.referralKey) ?? ""
 	}
 }

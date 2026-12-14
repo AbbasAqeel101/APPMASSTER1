@@ -13,6 +13,7 @@ import PhotosUI
 import NimbleViews
 
 struct EditProfileView: View {
+	@ObservedObject private var gate = StoreGate.shared
 	@AppStorage("AppMaster.profileName") private var _profileName: String = ""
 	@AppStorage("AppMaster.profilePhotoVersion") private var _photoVersion: Int = 0
 
@@ -79,14 +80,19 @@ extension EditProfileView {
 
 	@ViewBuilder
 	private func _referralSection() -> some View {
+		// AppMaster v58: only the plain code (letters + digits), not a link. The new subscriber types
+		// it on the subscription page and both of them get a point.
+		let code = gate.referralCode
 		Section {
-			Text(AppMasterProfile.referralLink)
-				.font(AppFont.footnote.monospaced())
-				.foregroundStyle(.secondary)
+			Text(verbatim: code.isEmpty ? "—" : code)
+				.font(.system(size: 22, weight: .bold, design: .monospaced))
+				.foregroundStyle(code.isEmpty ? Color.secondary : Color.primary)
 				.textSelection(.enabled)
+				.frame(maxWidth: .infinity, alignment: .center)
+				.padding(.vertical, 6)
 
 			Button {
-				UIPasteboard.general.string = AppMasterProfile.referralLink
+				UIPasteboard.general.string = code
 				UINotificationFeedbackGenerator().notificationOccurred(.success)
 				_didCopyLink = true
 				DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
@@ -94,19 +100,22 @@ extension EditProfileView {
 				}
 			} label: {
 				Label {
-					Text(.localized(_didCopyLink ? "Copied" : "Copy Link"))
+					Text(.localized(_didCopyLink ? "Copied" : "Copy Code"))
 				} icon: {
 					Image(systemName: _didCopyLink ? "checkmark" : "doc.on.doc")
 				}
 			}
+			.disabled(code.isEmpty)
 
-			ShareLink(item: AppMasterProfile.referralLink) {
-				Label(.localized("Share Link"), systemImage: "square.and.arrow.up")
+			if !code.isEmpty {
+				ShareLink(item: code) {
+					Label(.localized("Share Code"), systemImage: "square.and.arrow.up")
+				}
 			}
 		} header: {
-			Text(.localized("Referral Link"))
+			Text(.localized("Referral Code"))
 		} footer: {
-			Text(.localized("Share this link with other people."))
+			Text(.localized("Share this code with a new subscriber. When they enter it on the subscription page, you both get a point."))
 		}
 		.appRowBackground()
 	}

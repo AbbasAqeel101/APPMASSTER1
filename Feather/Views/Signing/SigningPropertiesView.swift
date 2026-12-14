@@ -25,6 +25,8 @@ struct SigningPropertiesView: View {
 	/// (the value right after the team ID in `application-identifier`). When set,
 	/// a "Match Certificate Identifier" row is shown under the text field.
 	var certificateIdentifier: String? = nil
+	/// true on the Identifier screens: shows the "Match Certificate Identifier" row
+	var showsMatchOption: Bool = false
 	
 	// MARK: Body
 	var body: some View {
@@ -35,15 +37,22 @@ struct SigningPropertiesView: View {
 			}
 			.appRowBackground()
 			
-			if let certificateIdentifier {
+			// AppMaster v58: the row is always there. Its value comes from the selected certificate's
+			// provisioning profile (or, when none is loaded, from the profile this store was installed with).
+			if showsMatchOption {
 				Section {
 					Button {
-						text = certificateIdentifier
+						if let certificateIdentifier { text = certificateIdentifier }
 					} label: {
 						Label(String.localized("Match Certificate Identifier"), systemImage: "checkmark.seal")
 					}
+					.disabled(certificateIdentifier == nil)
 				} footer: {
-					Text(String.localized("Use %@ from the selected provisioning profile.", arguments: certificateIdentifier))
+					if let certificateIdentifier {
+						Text(String.localized("Use %@ from the selected provisioning profile.", arguments: certificateIdentifier))
+					} else {
+						Text(String.localized("The provisioning profile has no specific identifier (wildcard), so there is nothing to match."))
+					}
 				}
 				.appRowBackground()
 			}

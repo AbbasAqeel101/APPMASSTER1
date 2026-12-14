@@ -17,6 +17,7 @@ import AVFoundation
 import ImageIO
 import AltSourceKit
 import NimbleViews
+import Nuke
 import NukeUI
 
 // MARK: - Model
@@ -189,7 +190,7 @@ fileprivate final class LoopingPlayerView: UIView {
 		let player = AVQueuePlayer()
 		player.isMuted = true // the registry unmutes the one that should talk
 		player.preventsDisplaySleepDuringVideoPlayback = false
-		_looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+		_looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(asset: BannerWarmup.videoAsset(for: url)))
 		_playerLayer.player = player
 		_playerLayer.videoGravity = .resizeAspectFill
 		_player = player
@@ -349,9 +350,18 @@ struct VideoMuteButton: View {
 
 // MARK: - GIF
 private enum GIFLoader {
+	/// AppMaster v58: a GIF is downloaded + decoded ONCE (at launch, by BannerWarmup) and then shown
+	/// instantly every time the tab is opened.
+	private static let _cache = NSCache<NSURL, UIImage>()
+
+	static func cached(_ url: URL) -> UIImage? { _cache.object(forKey: url as NSURL) }
+
 	static func load(_ url: URL) async -> UIImage? {
+		if let hit = cached(url) { return hit }
 		guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
-		return await Task.detached(priority: .userInitiated) { decode(data) }.value
+		let image = await Task.detached(priority: .userInitiated) { decode(data) }.value
+		if let image { _cache.setObject(image, forKey: url as NSURL) }
+		return image
 	}
 
 	private static func decode(_ data: Data) -> UIImage? {
@@ -415,10 +425,15 @@ private struct GIFView: View {
 	let url: URL
 	@State private var _image: UIImage?
 
+	init(url: URL) {
+		self.url = url
+		_image = State(initialValue: GIFLoader.cached(url))
+	}
+
 	var body: some View {
 		AnimatedImageView(image: _image)
 			.task(id: url) {
-				_image = await GIFLoader.load(url)
+				if _image == nil { _image = await GIFLoader.load(url) }
 			}
 	}
 }
@@ -1165,6 +1180,47 @@ private struct TabBannersResponse: Codable {
 	var banners: [TabBanner]
 }
 
+/// Loads the media of the Apps / Games tab banners in the background right when the store starts
+/// (and whenever the dashboard banners change), so the banners are already there when the tab opens.
+enum BannerWarmup {
+	private static var _videoAssets: [URL: AVURLAsset] = [:]
+	private static var _warmed = Set<URL>()
+	private static let _prefetcher = ImagePrefetcher(destination: .diskCache)
+
+	static func videoAsset(for url: URL) -> AVURLAsset {
+		if let hit = _videoAssets[url] { return hit }
+		let asset = AVURLAsset(url: url)
+		_videoAssets[url] = asset
+		return asset
+	}
+
+	@MainActor
+	static func warm(_ banners: [TabBanner]) {
+		for banner in banners {
+			guard
+				let raw = banner.media_url, !raw.isEmpty,
+				let url = URL(string: raw) ?? URL(string: raw.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""),
+				_warmed.insert(url).inserted
+			else { continue }
+
+			switch banner.media_type {
+			case "video":
+				// connect + read the header now; the player then starts from the warmed asset
+				let asset = videoAsset(for: url)
+				asset.loadValuesAsynchronously(forKeys: ["playable", "duration", "tracks"]) {}
+			case "gif":
+				Task.detached(priority: .utility) { _ = await GIFLoader.load(url) }
+			default:
+				_prefetcher.startPrefetching(with: [url])
+			}
+			// also the icon of the app the banner opens
+			if let icon = banner.app?.icon, let iconURL = URL(string: icon) {
+				_prefetcher.startPrefetching(with: [iconURL])
+			}
+		}
+	}
+}
+
 @MainActor
 final class TabBannersStore: ObservableObject {
 	static let shared = TabBannersStore()
@@ -1175,15 +1231,23 @@ final class TabBannersStore: ObservableObject {
 	private init() {
 		apps = Self._cached("apps")
 		games = Self._cached("games")
+		// cached banners: start loading their pictures / videos at once (before the tab is opened)
+		BannerWarmup.warm(apps)
+		BannerWarmup.warm(games)
 	}
 
 	func banners(for kind: CompanyCatalog.Kind) -> [TabBanner] {
 		kind == .games ? games : apps
 	}
 
+	/// Apps and Games banners are fetched at the same time (not one after the other) and their media
+	/// is warmed up as soon as it arrives.
 	func refresh() async {
-		if let fresh = await Self._load("apps") { apps = fresh }
-		if let fresh = await Self._load("games") { games = fresh }
+		async let freshApps = Self._load("apps")
+		async let freshGames = Self._load("games")
+		let (newApps, newGames) = await (freshApps, freshGames)
+		if let newApps { apps = newApps; BannerWarmup.warm(newApps) }
+		if let newGames { games = newGames; BannerWarmup.warm(newGames) }
 	}
 
 	private static func _key(_ tab: String) -> String { "appmaster.tabbanners.\(tab)" }

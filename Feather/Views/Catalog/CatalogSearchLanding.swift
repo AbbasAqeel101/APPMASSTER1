@@ -11,6 +11,19 @@ import SwiftUI
 import AltSourceKit
 import NimbleViews
 
+/// Small deterministic random generator (SplitMix64) used to rotate the search suggestions.
+private struct _SeededGenerator: RandomNumberGenerator {
+	private var _state: UInt64
+	init(seed: UInt64) { _state = seed }
+	mutating func next() -> UInt64 {
+		_state &+= 0x9E3779B97F4A7C15
+		var z = _state
+		z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+		z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+		return z ^ (z >> 31)
+	}
+}
+
 struct CatalogSearchLanding: View {
 	let entries: [CatalogEntry]
 
@@ -41,15 +54,18 @@ struct CatalogSearchLanding: View {
 			.map(\.element)
 	}
 
+	/// AppMaster v58: the suggestions are no longer the same apps every time. Every 3 days a new
+	/// random set of apps is picked (the same set all that time, so it does not jump while browsing).
 	private var _suggestions: [CatalogEntry] {
-		var result: [CatalogEntry] = []
-		if let featured = entries.first?.repository.featuredApps, !featured.isEmpty {
-			for id in featured {
-				if let entry = entries.first(where: { $0.app.id == id }) { result.append(entry) }
-			}
-		}
-		if result.isEmpty { result = _byDownloads(entries) }
-		return Array(result.prefix(5))
+		let pool = CompanyCatalog.entries(of: .apps, from: entries) + CompanyCatalog.entries(of: .games, from: entries)
+		let candidates = (pool.isEmpty ? entries : pool).filter { $0.app.iconURL != nil }
+		guard !candidates.isEmpty else { return Array(entries.prefix(5)) }
+
+		let period = Int(Date().timeIntervalSince1970 / (3 * 24 * 3600))
+		var generator = _SeededGenerator(seed: UInt64(truncatingIfNeeded: period) &* 0x9E3779B97F4A7C15 &+ 0xA5A5)
+		// stable order first (feeds can arrive in a different order), then a seeded shuffle
+		let ordered = candidates.sorted { $0.id < $1.id }
+		return Array(ordered.shuffled(using: &generator).prefix(5))
 	}
 
 	private var _tiles: [_Tile] {
@@ -148,24 +164,30 @@ struct CatalogSearchLanding: View {
 }
 
 // MARK: - A tile's apps
+// AppMaster v58: a plain scroll list (not a List), so the row has no ">" disclosure arrow,
+// exactly like the other app lists of the store.
 struct CatalogEntriesListView: View {
 	let title: String
 	let entries: [CatalogEntry]
 	@State private var _limit = 60
 
 	var body: some View {
-		List {
-			ForEach(entries.prefix(_limit)) { entry in
-				CatalogRowView(entry: entry)
+		ScrollView {
+			LazyVStack(spacing: 0) {
+				ForEach(entries.prefix(_limit)) { entry in
+					CatalogRowView(entry: entry)
+						.padding(.horizontal)
+						.padding(.vertical, 6)
+					Divider().padding(.leading, 76)
+				}
+				if entries.count > _limit {
+					Color.clear
+						.frame(height: 1)
+						.onAppear { _limit += 60 }
+				}
 			}
-			if entries.count > _limit {
-				Color.clear
-					.frame(height: 1)
-					.listRowSeparator(.hidden)
-					.onAppear { _limit += 60 }
-			}
+			.padding(.vertical, 6)
 		}
-		.listStyle(.plain)
 		.navigationTitle(title)
 		.navigationBarTitleDisplayMode(.inline)
 		.overlay {

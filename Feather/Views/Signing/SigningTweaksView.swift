@@ -165,16 +165,6 @@ extension SigningTweaksView {
 				}
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
-			
-			Button {
-				_library.saveToDevice(tweak)
-			} label: {
-				Image(systemName: "arrow.down.circle")
-					.font(.system(size: 22))
-					.foregroundStyle(Color.accentColor)
-					.frame(width: 30, height: 30)
-			}
-			.buttonStyle(.plain)
 		}
 		.padding(.vertical, 4)
 	}

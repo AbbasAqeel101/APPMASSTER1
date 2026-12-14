@@ -149,7 +149,8 @@ extension CustomizeBeforeInstallView {
 					title: .localized("Identifier"),
 					initialValue: _options.appIdentifier ?? (pending.identifier ?? ""),
 					bindingValue: $_options.appIdentifier,
-					certificateIdentifier: _selectedCertificate().flatMap { Storage.shared.getCertificateAppIdentifier(for: $0) }
+					certificateIdentifier: _selectedCertificate().flatMap { Storage.shared.getCertificateAppIdentifier(for: $0) } ?? Storage.embeddedAppIdentifier(),
+					showsMatchOption: true
 				)
 			}
 			_infoCell(.localized("Version"), value: _options.appVersion ?? pending.version) {

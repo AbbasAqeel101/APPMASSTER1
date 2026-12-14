@@ -171,7 +171,8 @@ extension SigningView {
 					title: .localized("Identifier"),
 					initialValue: _temporaryOptions.appIdentifier ?? (app.identifier ?? ""),
 					bindingValue: $_temporaryOptions.appIdentifier,
-					certificateIdentifier: _selectedCert().flatMap { Storage.shared.getCertificateAppIdentifier(for: $0) }
+					certificateIdentifier: _selectedCert().flatMap { Storage.shared.getCertificateAppIdentifier(for: $0) } ?? Storage.embeddedAppIdentifier(),
+					showsMatchOption: true
 				)
 			}
 			_infoCell(.localized("Version"), desc: _temporaryOptions.appVersion ?? app.version) {
