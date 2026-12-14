@@ -85,11 +85,15 @@ struct ProfileView: View {
 
 	@AppStorage("AppMaster.profileName") private var _profileName: String = ""
 
+	@ObservedObject private var _gate = StoreGate.shared
+
 	@State private var _subscription: AppMasterSubscriptionStatus?
 	@State private var _isLoadingSubscription = true
 
 	private var _displayName: String {
-		_profileName.isEmpty ? .localized("Guest") : _profileName
+		if !_profileName.isEmpty { return _profileName }
+		// AppMaster v59: the subscriber's name as it is in the dashboard
+		return _gate.subscriberName.isEmpty ? .localized("Guest") : _gate.subscriberName
 	}
 
 	// MARK: Body
@@ -238,13 +242,18 @@ extension ProfileView {
 
 // MARK: - Actions
 extension ProfileView {
-	/// Stub — replace with a real call to the company backend once it exists
-	/// (see file header for the intended flow).
+	/// AppMaster v59: the store only opens for an active subscriber (see StoreGate), and the gate keeps the
+	/// plan name from the dashboard, so the header shows it without another request.
 	private func _fetchSubscriptionStatus() async {
 		_isLoadingSubscription = true
 		defer { _isLoadingSubscription = false }
-		// TODO: call the company backend with this device's UDID and
-		// map the response into `AppMasterSubscriptionStatus`.
-		_subscription = nil
+		if _gate.isAllowed {
+			_subscription = AppMasterSubscriptionStatus(
+				tierName: _gate.planName.isEmpty ? "VIP" : _gate.planName,
+				isActive: true
+			)
+		} else {
+			_subscription = nil
+		}
 	}
 }

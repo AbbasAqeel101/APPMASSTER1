@@ -125,19 +125,22 @@ final class SourcesViewModel: ObservableObject {
 
 	private static let _session: URLSession = {
 		let config = URLSessionConfiguration.default
-		config.timeoutIntervalForRequest = 12      // no data for 12 s = try again (instead of waiting 40 s)
-		config.timeoutIntervalForResource = 90
+		// v59: the store's catalog is built on the server when its cache is cold (up to ~20 s). A 12 s limit made
+		// the store give up and ask again (starting the same heavy build again and again): that was the long
+		// black screen. It now waits for the first answer instead.
+		config.timeoutIntervalForRequest = 35
+		config.timeoutIntervalForResource = 120
 		config.requestCachePolicy = .reloadIgnoringLocalCacheData
 		return URLSession(configuration: config)
 	}()
 
 	/// Downloads one source (up to 4 tries, so one slow/hung connection never leaves the store
 	/// on a black screen); the raw answer is kept on disk when it is a valid repository.
-	private static func _download(_ url: URL, cacheKey: URL, attempts: Int = 4) async -> ASRepository? {
+	private static func _download(_ url: URL, cacheKey: URL, attempts: Int = 3) async -> ASRepository? {
 		for attempt in 0..<attempts {
 			if Task.isCancelled { return nil }
 			var request = URLRequest(url: url)
-			request.timeoutInterval = 12
+			request.timeoutInterval = 35
 			if let (data, response) = try? await _session.data(for: request),
 			   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
 			   let repo = try? JSONDecoder().decode(ASRepository.self, from: data) {
@@ -149,6 +152,22 @@ final class SourcesViewModel: ObservableObject {
 			}
 		}
 		return nil
+	}
+
+	/// AppMaster v59: while the intro / activation screens are on screen the catalog is already being
+	/// downloaded and saved on the device, so the store opens with its content instead of a spinner.
+	nonisolated static func warmUpCache() async {
+		var urls: [URL] = []
+		for _ in 0..<20 {
+			urls = await MainActor.run { Storage.shared.getSources().compactMap { $0.sourceURL } }
+			if !urls.isEmpty { break }
+			try? await Task.sleep(nanoseconds: 500_000_000)
+		}
+		await withTaskGroup(of: Void.self) { group in
+			for url in urls {
+				group.addTask { _ = await Self._download(url, cacheKey: url) }
+			}
+		}
 	}
 
 	func fetchSources(_ sources: FetchedResults<AltSource>, refresh: Bool = false, batchSize: Int = 4) async {

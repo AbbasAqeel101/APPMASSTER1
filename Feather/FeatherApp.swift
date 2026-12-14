@@ -71,7 +71,12 @@ struct FeatherApp: App {
 			.onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
 				gate.appBecameActive()
 			}
-			.task { gate.appBecameActive() }
+			.task {
+				gate.appBecameActive()
+				// v59: while the intro / activation screens show, the catalog is already downloaded and saved,
+				// so the store opens with its content instead of a black screen
+				if !gate.isAllowed { await SourcesViewModel.warmUpCache() }
+			}
 		}
 	}
 

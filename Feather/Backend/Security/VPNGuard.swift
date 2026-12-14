@@ -122,40 +122,15 @@ struct VPNBlockView: View {
 			: "A VPN seems to be running while you browse, which affects how the app works. Please turn it off and reopen the store."
 	}
 
-	/// The store's own icon (falls back to a shield when it can't be read)
-	private var _appIcon: UIImage? { StoreBranding.appIcon }
-
 	var body: some View {
 		ZStack {
 			// dims and blurs the store behind (still blocks every touch, the window is above everything)
 			Color.black.opacity(0.55).ignoresSafeArea()
 
 			VStack(spacing: 14) {
-				ZStack(alignment: .bottomTrailing) {
-					Group {
-						if let icon = _appIcon {
-							Image(uiImage: icon)
-								.resizable()
-								.scaledToFill()
-						} else {
-							Image(systemName: "shield.lefthalf.filled")
-								.font(.system(size: 38, weight: .semibold))
-								.foregroundStyle(.white)
-								.frame(maxWidth: .infinity, maxHeight: .infinity)
-								.background(Color(white: 0.2))
-						}
-					}
-					.frame(width: 68, height: 68)
-					.clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-					Image(systemName: "exclamationmark.triangle.fill")
-						.font(.system(size: 24, weight: .bold))
-						.symbolRenderingMode(.palette)
-						.foregroundStyle(.black, Color.yellow)
-						.padding(3)
-						.background(Circle().fill(Color(white: 0.12)))
-						.offset(x: 8, y: 8)
-				}
+				// AppMaster v59: a stop sign instead of the store icon
+				Text(verbatim: "✋🏻")
+					.font(.system(size: 64))
 				.padding(.top, 4)
 
 				Text(verbatim: _title)

@@ -105,8 +105,15 @@ class ServerInstaller: Identifiable, ObservableObject {
 
 	/// The icon of the app being installed as a square PNG, or nil (then the store logo is used).
 	private func _appIconPNG(_ size: CGFloat) async -> Data? {
-		let data = await _iconStore.load(app.icon)
-		guard let data, let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
+		var loaded: UIImage?
+		if let data = await _iconStore.load(app.icon) { loaded = UIImage(data: data) }
+		// AppMaster v59: an app installed from the Library has no icon address: its icon is inside the
+		// app folder on disk (the same place the Library list reads it from). Without this the Home Screen
+		// placeholder showed the store's own logo until the install finished.
+		if loaded == nil, app.uuid != nil, !(app is PendingApp), let dir = Storage.shared.getAppDirectory(for: app) {
+			loaded = await Task.detached(priority: .userInitiated) { iconTest(dir) }.value
+		}
+		guard let image = loaded, image.size.width > 0, image.size.height > 0 else { return nil }
 
 		let format = UIGraphicsImageRendererFormat()
 		format.scale = 1

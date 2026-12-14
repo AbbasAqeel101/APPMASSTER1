@@ -5,10 +5,12 @@
 //  Locks the store: it only opens on a device whose UDID is registered on the platform with an
 //  active subscription.
 //
-//  First launch: welcome screen -> "one step left" -> Safari installs a configuration profile
+//  First launch: animated intro -> "one step left" -> Safari installs a configuration profile
 //  (it only reads the UDID, nothing stays on the device) -> the platform checks the UDID ->
-//  the store opens. After that the store stays open, and the subscription is re-checked in
-//  the background on every launch (an expired / disabled subscription locks it again).
+//  the store opens. After that the store stays open. v59: the subscription is re-checked ONCE at
+//  every cold launch and then at most every 20 minutes while the store is used (never in a loop);
+//  if the subscriber is no longer in the dashboard / is disabled, the store locks with
+//  "انتهى اشتراكك، تواصل مع الدعم".
 //
 //  Platform side: Supabase Edge Function `store-gate` + table `gate_sessions`.
 //
@@ -21,7 +23,7 @@ final class StoreGate: ObservableObject {
 	static let shared = StoreGate()
 
 	enum State: Equatable {
-		/// first launch, nothing verified yet: the welcome screens
+		/// first launch, nothing verified yet: the animated intro
 		case onboarding
 		/// the "one step left" screen (profile not installed yet / waiting for the person)
 		case activation
@@ -33,6 +35,7 @@ final class StoreGate: ObservableObject {
 		case noDevice        // the profile was not installed (yet)
 		case noSubscription  // UDID is not registered on the platform
 		case inactive        // registered, but the subscription is not active
+		case revoked         // was subscribed, but is no longer in the dashboard
 		case network         // could not reach the platform
 	}
 
@@ -41,6 +44,9 @@ final class StoreGate: ObservableObject {
 	private static let _sessionKey = "AppMaster.gate.session"
 	private static let _verifiedAtKey = "AppMaster.gate.verifiedAt"
 	private static let _pointsKey = "AppMaster.gate.points"
+	private static let _nameKey = "AppMaster.gate.name"
+	private static let _planKey = "AppMaster.gate.plan"
+	nonisolated static let profileNameKey = "AppMaster.profileName"
 
 	private static let _endpoint = "https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/store-gate"
 	/// The subscription website (the same one subscribers use): it installs the profile that reads
@@ -48,6 +54,8 @@ final class StoreGate: ObservableObject {
 	private static let _site = "https://appmaster.app"
 	/// how long the store keeps opening when the platform can't be reached
 	private static let _offlineGrace: TimeInterval = 72 * 3600
+	/// while the store is open the platform is asked again only after this long (plus once per cold launch)
+	private static let _recheckInterval: TimeInterval = 20 * 60
 
 	// MARK: Published
 	@Published private(set) var state: State
@@ -55,8 +63,15 @@ final class StoreGate: ObservableObject {
 	@Published private(set) var isChecking = false
 	@Published private(set) var referralCode: String
 	@Published private(set) var points: Int
+	/// the subscriber's name / plan as they are in the dashboard (cached for offline use)
+	@Published private(set) var subscriberName: String
+	@Published private(set) var planName: String
 
 	private var _didOpenSafari = false
+	private var _launchChecked = false
+
+	/// the lock screen for a subscription that ended / was removed
+	var isExpired: Bool { problem == .inactive || problem == .revoked }
 
 	private init() {
 		let defaults = UserDefaults.standard
@@ -64,6 +79,8 @@ final class StoreGate: ObservableObject {
 		state = verified ? .allowed : .onboarding
 		referralCode = defaults.string(forKey: Self.referralKey) ?? ""
 		points = defaults.integer(forKey: Self._pointsKey)
+		subscriberName = defaults.string(forKey: Self._nameKey) ?? ""
+		planName = defaults.string(forKey: Self._planKey) ?? ""
 	}
 
 	var isAllowed: Bool { state == .allowed }
@@ -102,7 +119,11 @@ final class StoreGate: ObservableObject {
 	/// The person came back to the store (or tapped "I installed it, check now")
 	func appBecameActive() {
 		guard state != .allowed else {
-			Task { await check(silent: true) }
+			// smart re-check: once per cold launch, then only when the last answer is older than 20 minutes
+			let last = (UserDefaults.standard.object(forKey: Self._verifiedAtKey) as? Date) ?? .distantPast
+			let due = !_launchChecked || Date().timeIntervalSince(last) > Self._recheckInterval
+			_launchChecked = true
+			if due { Task { await check(silent: true) } }
 			return
 		}
 		guard _didOpenSafari || state == .activation else { return }
@@ -136,6 +157,14 @@ final class StoreGate: ObservableObject {
 			}
 			defaults.set(info.points, forKey: Self._pointsKey)
 			points = info.points
+			// the name / plan from the dashboard (shown in Profile)
+			subscriberName = info.name
+			planName = info.plan
+			defaults.set(info.name, forKey: Self._nameKey)
+			defaults.set(info.plan, forKey: Self._planKey)
+			if (defaults.string(forKey: Self.profileNameKey) ?? "").isEmpty, !info.name.isEmpty {
+				defaults.set(info.name, forKey: Self.profileNameKey)
+			}
 			problem = nil
 			state = .allowed
 
@@ -157,7 +186,7 @@ final class StoreGate: ObservableObject {
 				}
 			case .noDevice:
 				if state == .allowed { _lock(.noDevice) } else if !silent { problem = .noDevice }
-			case .noSubscription, .inactive:
+			case .noSubscription, .inactive, .revoked:
 				if state == .allowed { _lock(reason) } else { problem = reason }
 			}
 		}
@@ -166,12 +195,14 @@ final class StoreGate: ObservableObject {
 	/// Subscription ended / was removed: the store locks again on the "one step left" screen.
 	private func _lock(_ reason: Problem) {
 		UserDefaults.standard.removeObject(forKey: Self._verifiedAtKey)
-		problem = reason
+		// it was subscribed before: "not registered" means it was removed from the dashboard
+		let mapped: Problem = (reason == .noSubscription) ? .revoked : reason
+		problem = mapped
 		state = .activation
 	}
 
 	// MARK: Network
-	private struct _Info { let referral: String; let points: Int }
+	private struct _Info { let referral: String; let points: Int; let name: String; let plan: String }
 
 	private func _request() async -> Result<_Info, Problem> {
 		guard let url = URL(string: Self._endpoint) else { return .failure(.network) }
@@ -192,7 +223,9 @@ final class StoreGate: ObservableObject {
 		if (json["ok"] as? Bool) == true {
 			let code = (json["referral_code"] as? String) ?? ""
 			let points = (json["points"] as? Int) ?? Int((json["points"] as? Double) ?? 0)
-			return .success(_Info(referral: code, points: points))
+			let name = ((json["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+			let plan = ((json["plan"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+			return .success(_Info(referral: code, points: points, name: name, plan: plan))
 		}
 
 		switch json["reason"] as? String {

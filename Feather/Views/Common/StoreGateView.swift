@@ -3,7 +3,7 @@
 //  AppMaster
 //
 //  What the person sees while the store is locked (see StoreGate):
-//  1) white welcome screen: "آمن" / "سريع" / "فوري" appear one after another, then "متابعة"
+//  1) the animated intro (آمن · سريع · فوري) on white, then straight to step 2
 //  2) "تبقت خطوة واحدة لتفعيل اشتراكك" + "تحقق من الاشتراك" (opens Safari to install the profile)
 //
 
@@ -19,7 +19,8 @@ struct StoreGateView: View {
 
 			switch gate.state {
 			case .onboarding:
-				_WelcomePage(gate: gate)
+				StoreIntroView { gate.continueFromWelcome() }
+					.ignoresSafeArea()
 					.transition(.opacity)
 			default:
 				_ActivationPage(gate: gate)
@@ -58,102 +59,7 @@ private struct _BlackButton: View {
 	}
 }
 
-private struct _Logo: View {
-	var size: CGFloat = 84
-
-	var body: some View {
-		Group {
-			if let icon = StoreBranding.appIcon {
-				Image(uiImage: icon).resizable().scaledToFill()
-			} else {
-				Image(systemName: "shield.lefthalf.filled")
-					.font(.system(size: size * 0.45, weight: .semibold))
-					.foregroundStyle(.white)
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
-					.background(Color.black)
-			}
-		}
-		.frame(width: size, height: size)
-		.clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
-		.shadow(color: .black.opacity(0.12), radius: 14, y: 6)
-	}
-}
-
-// MARK: - 1) Welcome
-private struct _WelcomePage: View {
-	@ObservedObject var gate: StoreGate
-
-	private struct Item: Identifiable {
-		let id: Int
-		let emoji: String
-		let word: String
-		let tint: Color
-	}
-
-	private let _items: [Item] = [
-		Item(id: 0, emoji: "🛡️", word: "آمن", tint: Color(red: 0.90, green: 0.95, blue: 1.00)),
-		Item(id: 1, emoji: "⚡️", word: "سريع", tint: Color(red: 1.00, green: 0.96, blue: 0.84)),
-		Item(id: 2, emoji: "🚀", word: "فوري", tint: Color(red: 0.95, green: 0.91, blue: 1.00))
-	]
-
-	@State private var _shown = 0
-	@State private var _logoShown = false
-
-	var body: some View {
-		VStack(spacing: 0) {
-			Spacer(minLength: 24)
-
-			_Logo()
-				.scaleEffect(_logoShown ? 1 : 0.7)
-				.opacity(_logoShown ? 1 : 0)
-
-			Spacer(minLength: 36)
-
-			VStack(spacing: 18) {
-				ForEach(_items) { item in
-					HStack(spacing: 18) {
-						Text(verbatim: item.emoji)
-							.font(.system(size: 40))
-							.frame(width: 74, height: 74)
-							.background(
-								RoundedRectangle(cornerRadius: 22, style: .continuous).fill(item.tint)
-							)
-						Text(verbatim: item.word)
-							.font(.system(size: 38, weight: .heavy))
-							.foregroundStyle(Color.black)
-						Spacer(minLength: 0)
-					}
-					.padding(.horizontal, 34)
-					.opacity(_shown > item.id ? 1 : 0)
-					.offset(y: _shown > item.id ? 0 : 22)
-					.scaleEffect(_shown > item.id ? 1 : 0.96, anchor: .trailing)
-				}
-			}
-
-			Spacer(minLength: 24)
-
-			_BlackButton(title: "متابعة") {
-				UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-				gate.continueFromWelcome()
-			}
-			.padding(.horizontal, 28)
-			.padding(.bottom, 24)
-			.opacity(_shown >= _items.count ? 1 : 0.0)
-			.allowsHitTesting(_shown >= _items.count)
-		}
-		.task {
-			withAnimation(.spring(response: 0.6, dampingFraction: 0.8)) { _logoShown = true }
-			for index in 1...(_items.count) {
-				try? await Task.sleep(nanoseconds: 650_000_000)
-				withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) { _shown = index }
-				UIImpactFeedbackGenerator(style: .light).impactOccurred()
-			}
-		}
-		.animation(.easeOut(duration: 0.4), value: _shown)
-	}
-}
-
-// MARK: - 2) One step left
+// MARK: - 2) One step left / subscription ended
 private struct _ActivationPage: View {
 	@ObservedObject var gate: StoreGate
 
@@ -163,17 +69,19 @@ private struct _ActivationPage: View {
 			return "لم يتم تثبيت ملف التعريف بعد. اضغط «تحقق من الاشتراك» وثبّته من الإعدادات."
 		case .noSubscription?:
 			return "هذا الجهاز غير مسجّل بعد. اضغط «إكمال الاشتراك» لإدخال كود التفعيل، أو تواصل معنا."
-		case .inactive?:
-			return "اشتراكك غير فعّال حاليًا. تواصل معنا لتجديده."
 		case .network?:
 			return "تعذّر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة أخرى."
-		case nil:
+		case .inactive?, .revoked?, nil:
 			return nil
 		}
 	}
 
 	private var _canContact: Bool {
-		gate.problem == .noSubscription || gate.problem == .inactive
+		gate.problem == .noSubscription || gate.isExpired
+	}
+
+	private func _openSupport() {
+		if let url = URL(string: AppMasterConfig.supportURL) { UIApplication.shared.open(url) }
 	}
 
 	var body: some View {
@@ -182,20 +90,22 @@ private struct _ActivationPage: View {
 
 			ZStack {
 				Circle()
-					.fill(Color(red: 0.93, green: 0.95, blue: 1.0))
+					.fill(gate.isExpired ? Color(red: 1.0, green: 0.94, blue: 0.93) : Color(red: 0.93, green: 0.95, blue: 1.0))
 					.frame(width: 132, height: 132)
-				Text(verbatim: "🔐")
+				Text(verbatim: gate.isExpired ? "⏳" : "🔐")
 					.font(.system(size: 62))
 			}
 
-			Text(verbatim: "تبقت خطوة واحدة لتفعيل اشتراكك")
+			Text(verbatim: gate.isExpired ? "انتهى اشتراكك" : "تبقت خطوة واحدة لتفعيل اشتراكك")
 				.font(.system(size: 28, weight: .heavy))
 				.foregroundStyle(Color.black)
 				.multilineTextAlignment(.center)
 				.padding(.top, 28)
 				.padding(.horizontal, 28)
 
-			Text(verbatim: "سيتم فتح Safari لتثبيت ملف التعريف. ثبّته من الإعدادات ثم عُد إلى المتجر وسيفتح تلقائيًا.")
+			Text(verbatim: gate.isExpired
+				? "تواصل مع الدعم لتجديد اشتراكك، وسيفتح المتجر مباشرة بعد التجديد."
+				: "سيتم فتح Safari لتثبيت ملف التعريف. ثبّته من الإعدادات وسيعيدك إلى المتجر تلقائيًا.")
 				.font(.system(size: 15))
 				.foregroundStyle(Color.black.opacity(0.55))
 				.multilineTextAlignment(.center)
@@ -216,51 +126,68 @@ private struct _ActivationPage: View {
 			Spacer(minLength: 24)
 
 			VStack(spacing: 12) {
-				_BlackButton(title: "تحقق من الاشتراك", isLoading: gate.isChecking) {
-					UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-					switch gate.problem {
-					case .noSubscription?, .inactive?, .network?:
-						// the device is already known: just ask the platform again
-						Task { await gate.check(silent: false) }
-					default:
-						gate.startActivation()
+				if gate.isExpired {
+					_BlackButton(title: "تواصل مع الدعم") {
+						UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+						_openSupport()
 					}
-				}
-
-				if gate.problem == .noDevice {
 					Button {
 						Task { await gate.check(silent: false) }
 					} label: {
-						Text(verbatim: "ثبّتُّ الملف، تحقق الآن")
+						Text(verbatim: gate.isChecking ? "جارٍ التحقق…" : "تحقق مرة أخرى")
 							.font(.system(size: 15, weight: .semibold))
 							.foregroundStyle(Color.black.opacity(0.7))
 							.padding(.vertical, 6)
 					}
 					.buttonStyle(.plain)
-				}
+					.disabled(gate.isChecking)
+				} else {
+					_BlackButton(title: "تحقق من الاشتراك", isLoading: gate.isChecking) {
+						UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+						switch gate.problem {
+						case .noSubscription?, .network?:
+							// the device is already known: just ask the platform again
+							Task { await gate.check(silent: false) }
+						default:
+							gate.startActivation()
+						}
+					}
 
-				if gate.problem == .noSubscription {
-					Button {
-						gate.openSubscriptionPage()
-					} label: {
-						Text(verbatim: "إكمال الاشتراك")
-							.font(.system(size: 15, weight: .semibold))
-							.foregroundStyle(Color.black.opacity(0.7))
-							.padding(.vertical, 6)
+					if gate.problem == .noDevice {
+						Button {
+							Task { await gate.check(silent: false) }
+						} label: {
+							Text(verbatim: "ثبّتُّ الملف، تحقق الآن")
+								.font(.system(size: 15, weight: .semibold))
+								.foregroundStyle(Color.black.opacity(0.7))
+								.padding(.vertical, 6)
+						}
+						.buttonStyle(.plain)
 					}
-					.buttonStyle(.plain)
-				}
 
-				if _canContact, let url = URL(string: AppMasterConfig.supportURL) {
-					Button {
-						UIApplication.shared.open(url)
-					} label: {
-						Text(verbatim: "تواصل مع الدعم")
-							.font(.system(size: 15, weight: .semibold))
-							.foregroundStyle(Color.black.opacity(0.7))
-							.padding(.vertical, 6)
+					if gate.problem == .noSubscription {
+						Button {
+							gate.openSubscriptionPage()
+						} label: {
+							Text(verbatim: "إكمال الاشتراك")
+								.font(.system(size: 15, weight: .semibold))
+								.foregroundStyle(Color.black.opacity(0.7))
+								.padding(.vertical, 6)
+						}
+						.buttonStyle(.plain)
 					}
-					.buttonStyle(.plain)
+
+					if _canContact {
+						Button {
+							_openSupport()
+						} label: {
+							Text(verbatim: "تواصل مع الدعم")
+								.font(.system(size: 15, weight: .semibold))
+								.foregroundStyle(Color.black.opacity(0.7))
+								.padding(.vertical, 6)
+						}
+						.buttonStyle(.plain)
+					}
 				}
 			}
 			.padding(.horizontal, 28)
