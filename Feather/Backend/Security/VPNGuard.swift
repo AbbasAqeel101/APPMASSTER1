@@ -162,3 +162,44 @@ struct VPNBlockView: View {
 		.preferredColorScheme(.dark)
 	}
 }
+
+
+/// Rounded octagon used for the stop sign of the VPN warning.
+struct VPNStopOctagon: InsettableShape {
+	var inset: CGFloat = 0
+
+	func inset(by amount: CGFloat) -> some InsettableShape {
+		var copy = self
+		copy.inset += amount
+		return copy
+	}
+
+	func path(in rect: CGRect) -> Path {
+		let r = rect.insetBy(dx: inset, dy: inset)
+		let c = min(r.width, r.height) * 0.29
+		let points = [
+			CGPoint(x: r.minX + c, y: r.minY), CGPoint(x: r.maxX - c, y: r.minY),
+			CGPoint(x: r.maxX, y: r.minY + c), CGPoint(x: r.maxX, y: r.maxY - c),
+			CGPoint(x: r.maxX - c, y: r.maxY), CGPoint(x: r.minX + c, y: r.maxY),
+			CGPoint(x: r.minX, y: r.maxY - c), CGPoint(x: r.minX, y: r.minY + c),
+		]
+		var path = Path()
+		let radius: CGFloat = 7
+		for i in 0..<points.count {
+			let prev = points[(i + points.count - 1) % points.count]
+			let cur = points[i]
+			let next = points[(i + 1) % points.count]
+			func towards(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+				let dx = b.x - a.x, dy = b.y - a.y
+				let len = max(hypot(dx, dy), 0.001)
+				return CGPoint(x: a.x + dx / len * radius, y: a.y + dy / len * radius)
+			}
+			let start = towards(cur, prev)
+			let end = towards(cur, next)
+			if i == 0 { path.move(to: start) } else { path.addLine(to: start) }
+			path.addQuadCurve(to: end, control: cur)
+		}
+		path.closeSubpath()
+		return path
+	}
+}

@@ -59,6 +59,10 @@ $(PLATFORMS): deps
 
 	@if [ "$@" = "iphoneos" ]; then \
 		PLIST="_build/Payload/AppMaster.app/Info.plist"; \
+		/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.appmaster.app" "$$PLIST"; \
+		/usr/libexec/PlistBuddy -c "Delete :BGTaskSchedulerPermittedIdentifiers" "$$PLIST" >/dev/null 2>&1 || true; \
+		/usr/libexec/PlistBuddy -c "Add :BGTaskSchedulerPermittedIdentifiers array" "$$PLIST"; \
+		/usr/libexec/PlistBuddy -c "Add :BGTaskSchedulerPermittedIdentifiers:0 string com.appmaster.app.userTask.*" "$$PLIST"; \
 		/usr/libexec/PlistBuddy -c "Set :CFBundleName AppMaster" "$$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleName string AppMaster" "$$PLIST"; \
 		/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AppMaster" "$$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string AppMaster" "$$PLIST"; \
 		/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$$PLIST" >/dev/null 2>&1 || /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$$PLIST"; \

@@ -278,6 +278,7 @@ final class OneTapInstaller: ObservableObject {
 
 		_set(.signing(name))
 		_startBackgroundKeepAlive()
+		_signingUUID = app.uuid
 
 		// Same rules the manual signing screen applies before "Start Signing"
 		let options = _resolveOptions(
@@ -323,6 +324,16 @@ final class OneTapInstaller: ObservableObject {
 			}
 
 			if self.earlyActive {
+				// the prompt announced an identifier / version: the IPA that reaches iOS must carry exactly those
+				let promisedID = self.installApp?.base.identifier
+				let promisedVersion = self.installApp?.base.version
+				if
+					let promisedID, let actualID = signed.identifier, promisedID != actualID
+					|| (promisedVersion != nil && signed.version != nil && promisedVersion != signed.version)
+				{
+					self._earlyMismatch(signed, name: name)
+					return
+				}
 				// the install prompt is already open: give the sheet the signed app; the background
 				// task / keep-alive stay on until the IPA reached iOS (installTransferFinished)
 				DispatchQueue.main.async {
@@ -340,6 +351,55 @@ final class OneTapInstaller: ObservableObject {
 	}
 
 
+
+	// MARK: Store tag + early-prompt safety (AppMaster v60)
+
+	/// The store app (name + IPA link) that is being installed right now. SigningHandler writes it into the
+	/// app's Info.plist so the in-app updater can tell apps apart even when they share a bundle identifier.
+	struct StoreTag { let name: String; let ipa: String? }
+	private(set) var storeTag: StoreTag?
+	func setStoreTag(name: String, ipa: String?) { storeTag = StoreTag(name: name, ipa: ipa) }
+	/// uuid of the imported app that is being signed by the one-tap flow (the tag belongs to that app only)
+	private var _signingUUID: String?
+	func storeTag(forUUID uuid: String) -> StoreTag? { _signingUUID == uuid ? storeTag : nil }
+
+	private static let _blockedKey = "AppMaster.earlyBlocked"
+	private func _earlyKey(_ identifier: String?, _ name: String) -> String { "\(identifier ?? "")|\(name)" }
+
+	/// The iOS prompt may open before signing only when its manifest can match the IPA:
+	/// not when the feed says the identifier was NOT read from the IPA, and not for an app whose
+	/// early install already failed once (it then installs the classic way: download -> sign -> prompt).
+	func earlyAllowed(identifier: String?, name: String, verified: Bool?) -> Bool {
+		if verified == false { return false }
+		if identifier == "com.karbinstoree" { return false }
+		let blocked = UserDefaults.standard.stringArray(forKey: Self._blockedKey) ?? []
+		return !blocked.contains(_earlyKey(identifier, name))
+	}
+
+	private func _blockEarly(_ key: String) {
+		var blocked = UserDefaults.standard.stringArray(forKey: Self._blockedKey) ?? []
+		if !blocked.contains(key) { blocked.append(key) }
+		UserDefaults.standard.set(Array(blocked.suffix(400)), forKey: Self._blockedKey)
+	}
+
+	/// The signed app is not what the already opened prompt announced (identifier or version differ):
+	/// iOS would refuse it at the end ("unable to install"). Drop the early prompt and install the
+	/// classic way with the real data; the app is remembered so next time it goes the classic way at once.
+	private func _earlyMismatch(_ signed: Signed, name: String) {
+		DispatchQueue.main.async {
+			if let key = self._earlyKeyCurrent { self._blockEarly(key) }
+			self.stopWatchingPromptAnswer()
+			self.earlyActive = false
+			self._earlyFailed = true
+			self._earlySigned = nil
+			self.installApp = nil
+			self._finishBackgroundTask(success: true)
+			self._stopBackgroundKeepAlive()
+			self._set(.ready(signed.name ?? name), hideAfter: 5)
+			DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self._presentInstall(signed) }
+		}
+	}
+	private var _earlyKeyCurrent: String?
 
 	// MARK: Early install prompt (AppMaster)
 
@@ -402,6 +462,7 @@ final class OneTapInstaller: ObservableObject {
 		let uuid = UUID().uuidString
 		_earlyUUID = uuid
 		_earlyIdentifier = identifier
+		_earlyKeyCurrent = _earlyKey(identifier, name)
 		_earlyStartedAt = Date()
 		_earlySigned = nil
 		_earlyFailed = false

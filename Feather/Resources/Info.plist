@@ -12,7 +12,7 @@
 	<string>1</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>$(PRODUCT_BUNDLE_IDENTIFIER).userTask.*</string>
+		<string>com.appmaster.app.userTask.*</string>
 	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>

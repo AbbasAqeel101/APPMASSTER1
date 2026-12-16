@@ -149,12 +149,9 @@ extension ProfileView {
 			}
 			.font(AppFont.subheadline)
 		} else if let subscription = _subscription {
-			HStack(spacing: 6) {
-				Image(systemName: subscription.isActive ? "crown.fill" : "crown")
-					.foregroundStyle(subscription.isActive ? .yellow : .secondary)
-				Text(subscription.tierName)
-			}
-			.font(AppFont.subheadline)
+			Text(subscription.tierName)
+				.font(AppFont.subheadline)
+				.foregroundStyle(subscription.isActive ? .primary : .secondary)
 		} else {
 			Text(.localized("No active subscription"))
 				.font(AppFont.subheadline)

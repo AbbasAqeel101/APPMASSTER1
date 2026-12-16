@@ -81,6 +81,10 @@ final class SigningHandler: NSObject {
 			try await _modifyLocalesForName(name, for: movedAppPath)
 		}
 		
+		// AppMaster v60: write which STORE app this is, so the in-app updater does not depend on the
+		// bundle identifier alone (many store apps share one identifier)
+		await _writeStoreTag(to: movedAppPath)
+		
 		if !_options.removeFiles.isEmpty {
 			try await _removeFiles(for: movedAppPath, from: _options.removeFiles)
 		}
@@ -206,6 +210,28 @@ final class SigningHandler: NSObject {
 }
 
 extension SigningHandler {
+	private func _writeStoreTag(to app: URL) async {
+		let plist = app.appendingPathComponent("Info.plist")
+		guard let dict = NSDictionary(contentsOf: plist)?.mutableCopy() as? NSMutableDictionary else { return }
+		let appRef = _app
+		let tag: (name: String?, ipa: String?) = await MainActor.run {
+			if let uuid = appRef.uuid, let t = OneTapInstaller.shared.storeTag(forUUID: uuid) {
+				return (t.name, t.ipa)
+			}
+			if let meta = Storage.shared.sourceMetadata(for: appRef) {
+				let name = meta.value(forKey: "sourceAppName") as? String
+				let raw = meta.value(forKey: "sourceAppDownloadURL")
+				let ipa = (raw as? URL)?.absoluteString ?? (raw as? String)
+				return (name, ipa)
+			}
+			return (nil, nil)
+		}
+		var changed = false
+		if let name = tag.name, !name.isEmpty { dict["AMStoreName"] = name; changed = true }
+		if let ipa = tag.ipa, !ipa.isEmpty { dict["AMStoreIPA"] = ipa; changed = true }
+		if changed { try? dict.write(to: plist) }
+	}
+	
 	private func _modifyDict(using infoDictionary: NSMutableDictionary, with options: Options, to app: URL) async throws {
 		if options.fileSharing { infoDictionary.setObject(true, forKey: "UISupportsDocumentBrowser" as NSCopying) }
 		if options.itunesFileSharing { infoDictionary.setObject(true, forKey: "UIFileSharingEnabled" as NSCopying) }

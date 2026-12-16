@@ -210,7 +210,13 @@ struct FeatherApp: App {
 				let icon = hintValue("i").flatMap { $0.lowercased().hasPrefix("https://") ? $0 : nil }
 				hint = AppUpdateRequest.Hint(name: String(name.prefix(80)), version: hintValue("v").map { String($0.prefix(40)) }, icon: icon)
 			}
-			AppUpdateRequest.run(bundle: bundle, requestKey: requestKey, hint: hint)
+			// which STORE app this is (written into the app when the store signed it)
+			let identity = AppUpdateRequest.Identity(
+				store: hintValue("s").map { String($0.prefix(200)) },
+				ipa: hintValue("p").flatMap { $0.lowercased().hasPrefix("https://") ? String($0.prefix(1000)) : nil },
+				display: hintValue("d").map { String($0.prefix(200)) }
+			)
+			AppUpdateRequest.run(bundle: bundle, requestKey: requestKey, hint: hint, identity: identity)
 			return
 		}
 
@@ -677,6 +683,14 @@ enum AppUpdateRequest {
 		let link: String
 		let version: String?
 		let icon: String?
+		var ipaVersion: String? = nil
+	}
+
+	/// AppMaster v60: what the app itself says about which store app it is (many store apps share one bundle id).
+	struct Identity {
+		var store: String? = nil
+		var ipa: String? = nil
+		var display: String? = nil
 	}
 
 	/// Display data sent by the in-app sheet (never used to pick the IPA: that always comes from the store's feed).
@@ -686,7 +700,7 @@ enum AppUpdateRequest {
 		let icon: String?
 	}
 
-	static func run(bundle: String, requestKey: String? = nil, hint: Hint? = nil) {
+	static func run(bundle: String, requestKey: String? = nil, hint: Hint? = nil, identity: Identity = Identity()) {
 		// show something right away: the person came from another app and is waiting
 		OneTapInstaller.shared.showChecking()
 
@@ -694,7 +708,11 @@ enum AppUpdateRequest {
 		// opens NOW, while the IPA address is being resolved and the download is starting underneath
 		// (the local install server holds the IPA request until the signed app is ready).
 		var promptOpened = false
-		if let hint, OneTapInstaller.shared.begin(name: hint.name) {
+		if
+			let hint,
+			OneTapInstaller.shared.earlyAllowed(identifier: bundle, name: hint.name, verified: nil),
+			OneTapInstaller.shared.begin(name: hint.name)
+		{
 			OneTapInstaller.shared.setReturnBundle(bundle)
 			OneTapInstaller.shared.presentEarlyPrompt(
 				name: hint.name,
@@ -705,7 +723,7 @@ enum AppUpdateRequest {
 			promptOpened = true
 		}
 
-		_fetchLatest(bundle: bundle) { latest in
+		_fetchLatest(bundle: bundle, identity: identity) { latest in
 			guard
 				let latest,
 				latest.link.lowercased().hasPrefix("https://"),
@@ -721,6 +739,7 @@ enum AppUpdateRequest {
 				// an old finished / failed download of the same IPA must not be reused
 				DownloadManager.shared.discardStaleDownloads(for: ipaURL)
 				let autoInstall = promptOpened ? true : OneTapInstaller.shared.begin(name: name)
+				OneTapInstaller.shared.setStoreTag(name: name, ipa: ipaURL.absoluteString)
 				_ = DownloadManager.shared.startDownload(
 					from: ipaURL,
 					id: "update.\(bundle).\(ipaURL.absoluteString)",
@@ -728,13 +747,13 @@ enum AppUpdateRequest {
 					autoInstall: autoInstall,
 					displayName: name
 				)
-				if autoInstall && !promptOpened {
+				if autoInstall && !promptOpened && OneTapInstaller.shared.earlyAllowed(identifier: bundle, name: name, verified: nil) {
 					// after the iOS prompt is accepted the store brings the person back to this app
 					OneTapInstaller.shared.setReturnBundle(bundle)
 					OneTapInstaller.shared.presentEarlyPrompt(
 						name: name,
 						identifier: bundle,
-						version: latest.version,
+						version: latest.ipaVersion ?? latest.version,
 						iconURL: latest.icon
 					)
 				}
@@ -742,14 +761,16 @@ enum AppUpdateRequest {
 		}
 	}
 
-	private static func _fetchLatest(bundle: String, completion: @escaping (Latest?) -> Void) {
+	private static func _fetchLatest(bundle: String, identity: Identity = Identity(), completion: @escaping (Latest?) -> Void) {
 		var components = URLComponents(string: latestURL)
-		components?.queryItems = [
-			URLQueryItem(name: "bundle", value: bundle),
-			URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970))),
-		]
+		var items = [URLQueryItem(name: "bundle", value: bundle)]
+		if let store = identity.store, !store.isEmpty { items.append(URLQueryItem(name: "store", value: store)) }
+		if let ipa = identity.ipa, !ipa.isEmpty { items.append(URLQueryItem(name: "ipa", value: ipa)) }
+		if let display = identity.display, !display.isEmpty { items.append(URLQueryItem(name: "dn", value: display)) }
+		items.append(URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970))))
+		components?.queryItems = items
 		guard let url = components?.url else {
-			_fetchFromFeed(bundle: bundle, completion: completion)
+			_fetchFromFeed(bundle: bundle, identity: identity, completion: completion)
 			return
 		}
 
@@ -766,25 +787,38 @@ enum AppUpdateRequest {
 					name: (json["name"] as? String) ?? bundle,
 					link: link,
 					version: json["version"] as? String,
-					icon: json["iconURL"] as? String
+					icon: json["iconURL"] as? String,
+					ipaVersion: json["ipaVersion"] as? String
 				))
 				return
 			}
-			// the fresh endpoint did not answer: use the cached feed
-			_fetchFromFeed(bundle: bundle, completion: completion)
+			// the fresh endpoint did not answer (or found nothing): use the cached feed
+			_fetchFromFeed(bundle: bundle, identity: identity, completion: completion)
 		}.resume()
 	}
 
-	private static func _fetchFromFeed(bundle: String, completion: @escaping (Latest?) -> Void) {
+	/// by the store name the app was signed with; apps without it: by bundle id, only when it is unambiguous
+	private static func _pickFeedApp(_ apps: [[String: Any]], bundle: String, identity: Identity) -> [String: Any]? {
+		func norm(_ text: String?) -> String {
+			String(String.UnicodeScalarView((text ?? "").lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
+		}
+		if let store = identity.store, !store.isEmpty {
+			let wanted = norm(store)
+			let named = apps.filter { norm($0["name"] as? String) == wanted }
+			return named.first(where: { ($0["bundleIdentifier"] as? String)?.caseInsensitiveCompare(bundle) == .orderedSame }) ?? named.first
+		}
+		let same = apps.filter { ($0["bundleIdentifier"] as? String)?.caseInsensitiveCompare(bundle) == .orderedSame }
+		return same.count == 1 ? same.first : nil
+	}
+
+	private static func _fetchFromFeed(bundle: String, identity: Identity = Identity(), completion: @escaping (Latest?) -> Void) {
 		let request = URLRequest(url: feedURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
 		URLSession.shared.dataTask(with: request) { data, _, _ in
 			guard
 				let data,
 				let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
 				let apps = root["apps"] as? [[String: Any]],
-				let app = apps.first(where: {
-					($0["bundleIdentifier"] as? String)?.caseInsensitiveCompare(bundle) == .orderedSame
-				})
+				let app = _pickFeedApp(apps, bundle: bundle, identity: identity)
 			else {
 				completion(nil)
 				return
@@ -799,7 +833,8 @@ enum AppUpdateRequest {
 				name: (app["name"] as? String) ?? bundle,
 				link: link,
 				version: (newest?["version"] as? String) ?? (app["version"] as? String),
-				icon: app["iconURL"] as? String
+				icon: app["iconURL"] as? String,
+				ipaVersion: app["ipaVersion"] as? String
 			))
 		}.resume()
 	}

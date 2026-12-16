@@ -103,6 +103,19 @@ static NSString *AMUEncode(NSString *value) {
 	return [value stringByAddingPercentEncodingWithAllowedCharacters:allowed] ?: value;
 }
 
+/// AppMaster v60: what the store wrote into this app's Info.plist when it signed it
+static NSString *AMUTag(NSString *key) {
+	id value = [NSBundle mainBundle].infoDictionary[key];
+	return [value isKindOfClass:[NSString class]] ? value : @"";
+}
+
+/// names compared without case, spaces and punctuation
+static NSString *AMUNorm(NSString *value) {
+	NSString *lower = [(value ?: @"") lowercaseString];
+	NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"[^\\p{L}\\p{N}]+" options:0 error:nil];
+	return [re stringByReplacingMatchesInString:lower options:0 range:NSMakeRange(0, lower.length) withTemplate:@""];
+}
+
 static void AMUGet(NSURL *url, NSDictionary<NSString *, NSString *> *headers, void (^done)(id json)) {
 	NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
 	                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
@@ -149,6 +162,7 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 @property (nonatomic, copy) NSString *notes;
 @property (nonatomic, copy) NSString *iconURL;
 @property (nonatomic, copy) NSString *bundleId;
+@property (nonatomic, copy) NSString *ipaVersion;
 @property (nonatomic, assign) BOOL force;
 @property (nonatomic, assign) BOOL allowIgnore;
 @property (nonatomic, copy) void (^onLater)(void);
@@ -364,7 +378,16 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 	NSMutableString *link = [NSMutableString stringWithFormat:@"%@://update/%@", AMU_SCHEME, AMUEncode(self.bundleId)];
 	NSMutableArray<NSString *> *hints = [NSMutableArray array];
 	if (self.appName.length) [hints addObject:[NSString stringWithFormat:@"n=%@", AMUEncode(self.appName)]];
-	if (self.latestVersion.length) [hints addObject:[NSString stringWithFormat:@"v=%@", AMUEncode(self.latestVersion)]];
+	NSString *manifestVersion = self.ipaVersion.length ? self.ipaVersion : self.latestVersion;
+	if (manifestVersion.length) [hints addObject:[NSString stringWithFormat:@"v=%@", AMUEncode(manifestVersion)]];
+	// which STORE app this is (the store asks the server with the same data)
+	NSString *tagName = AMUTag(@"AMStoreName");
+	NSString *tagIPA = AMUTag(@"AMStoreIPA");
+	if (tagName.length) [hints addObject:[NSString stringWithFormat:@"s=%@", AMUEncode(tagName)]];
+	if (tagIPA.length) [hints addObject:[NSString stringWithFormat:@"p=%@", AMUEncode(tagIPA)]];
+	NSString *shownName = AMUString([NSBundle mainBundle].infoDictionary[@"CFBundleDisplayName"]);
+	if (!shownName.length) shownName = AMUString([NSBundle mainBundle].infoDictionary[@"CFBundleName"]);
+	if (shownName.length) [hints addObject:[NSString stringWithFormat:@"d=%@", AMUEncode(shownName)]];
 	if (self.iconURL.length) [hints addObject:[NSString stringWithFormat:@"i=%@", AMUEncode(self.iconURL)]];
 	if (hints.count) [link appendFormat:@"?%@", [hints componentsJoinedByString:@"&"]];
 	NSURL *url = [NSURL URLWithString:link];
@@ -460,7 +483,10 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 	_lastCheck = now;
 
 	// 1) fresh answer straight from the dashboard's table (what the admin approved / uploaded)
-	NSString *link = [NSString stringWithFormat:@"%@?bundle=%@&t=%.0f", AMU_LATEST, AMUEncode(bundleId), now];
+	NSString *shownName = AMUString([NSBundle mainBundle].infoDictionary[@"CFBundleDisplayName"]);
+	if (!shownName.length) shownName = AMUString([NSBundle mainBundle].infoDictionary[@"CFBundleName"]);
+	NSString *link = [NSString stringWithFormat:@"%@?bundle=%@&store=%@&ipa=%@&dn=%@&t=%.0f", AMU_LATEST, AMUEncode(bundleId),
+	                  AMUEncode(AMUTag(@"AMStoreName")), AMUEncode(AMUTag(@"AMStoreIPA")), AMUEncode(shownName), now];
 	__weak AMUController *weakSelf = self;
 	AMUGet([NSURL URLWithString:link], @{ @"Accept": @"application/json" }, ^(id json) {
 		AMUController *strongSelf = weakSelf;
@@ -476,6 +502,7 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 			NSDictionary *latest = @{ @"version": version,
 			                          @"name": AMUString(answer[@"name"]),
 			                          @"icon": AMUString(answer[@"iconURL"]),
+			                          @"ipaVersion": AMUString(answer[@"ipaVersion"]),
 			                          @"notes": @"" };
 			id alert = answer[@"alert"];
 			BOOL hasAlert = [alert isKindOfClass:[NSString class]] || [alert isKindOfClass:[NSDictionary class]];
@@ -510,11 +537,23 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 	NSArray *apps = ((NSDictionary *)json)[@"apps"];
 	if (![apps isKindOfClass:[NSArray class]]) return nil;
 
+	// by the store name the app was signed with; old installs: by bundle id, only when it is unambiguous
+	NSString *tagName = AMUNorm(AMUTag(@"AMStoreName"));
+	NSUInteger sameBundle = 0;
+	for (id item in apps) {
+		if (![item isKindOfClass:[NSDictionary class]]) continue;
+		NSString *feedId = AMUString(((NSDictionary *)item)[@"bundleIdentifier"]);
+		if (feedId.length && [feedId caseInsensitiveCompare:bundleId] == NSOrderedSame) sameBundle++;
+	}
 	for (id item in apps) {
 		if (![item isKindOfClass:[NSDictionary class]]) continue;
 		NSDictionary *app = item;
-		NSString *feedId = AMUString(app[@"bundleIdentifier"]);
-		if (!feedId.length || [feedId caseInsensitiveCompare:bundleId] != NSOrderedSame) continue;
+		if (tagName.length) {
+			if (![AMUNorm(AMUString(app[@"name"])) isEqualToString:tagName]) continue;
+		} else {
+			NSString *feedId = AMUString(app[@"bundleIdentifier"]);
+			if (!feedId.length || [feedId caseInsensitiveCompare:bundleId] != NSOrderedSame || sameBundle != 1) continue;
+		}
 
 		NSArray *versions = [app[@"versions"] isKindOfClass:[NSArray class]] ? app[@"versions"] : nil;
 		NSDictionary *current = [versions.firstObject isKindOfClass:[NSDictionary class]] ? versions.firstObject : nil;
@@ -577,6 +616,7 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 	controller.notes = AMUString(latest[@"notes"]);
 	controller.iconURL = AMUString(latest[@"icon"]);
 	controller.bundleId = bundleId;
+	controller.ipaVersion = AMUString(latest[@"ipaVersion"]);
 	controller.force = force;
 	controller.allowIgnore = allowIgnore && !force;
 

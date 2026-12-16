@@ -105,6 +105,7 @@ struct DownloadButtonView: View {
 	private func _startInstall() {
 		guard let url = app.currentDownloadUrl else { return }
 		let autoInstall = OneTapInstaller.shared.begin(name: app.currentName)
+		OneTapInstaller.shared.setStoreTag(name: app.currentName, ipa: url.absoluteString)
 		DownloadCounter.report(url: url)
 		_ = downloadManager.startDownload(
 			from: url,
@@ -112,12 +113,12 @@ struct DownloadButtonView: View {
 			sourceProvenance: _sourceProvenance(),
 			autoInstall: autoInstall
 		)
-		if autoInstall {
+		if autoInstall, OneTapInstaller.shared.earlyAllowed(identifier: app.id, name: app.currentName, verified: app.idVerified) {
 			// the iOS install prompt opens right now, the app follows in the background
 			OneTapInstaller.shared.presentEarlyPrompt(
 				name: app.currentName,
 				identifier: app.id,
-				version: app.currentVersion,
+				version: app.ipaVersion ?? app.currentVersion,
 				iconURL: app.iconURL?.absoluteString
 			)
 		}
@@ -138,6 +139,7 @@ struct DownloadButtonView: View {
 		) { customization in
 			guard let url = target.currentDownloadUrl else { return }
 			let autoInstall = installer.begin(name: target.currentName, customization: customization)
+			installer.setStoreTag(name: target.currentName, ipa: url.absoluteString)
 			DownloadCounter.report(url: url)
 			_ = manager.startDownload(
 				from: url,
@@ -145,13 +147,13 @@ struct DownloadButtonView: View {
 				sourceProvenance: provenance,
 				autoInstall: autoInstall
 			)
-			if autoInstall {
+			if autoInstall, installer.earlyAllowed(identifier: target.id, name: target.currentName, verified: target.idVerified) {
 				// same as "Get": the iOS prompt opens right away, with the identifier, name and
 				// version chosen on the Customize screen in the manifest
 				installer.presentEarlyPrompt(
 					name: target.currentName,
 					identifier: target.id,
-					version: target.currentVersion,
+					version: target.ipaVersion ?? target.currentVersion,
 					iconURL: target.iconURL?.absoluteString
 				)
 			}

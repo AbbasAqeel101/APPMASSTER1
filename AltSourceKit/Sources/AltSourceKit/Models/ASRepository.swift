@@ -209,6 +209,12 @@ extension ASRepository {
 		/// AppMaster: the big background of the app's App Store page (dashboard > hero sync).
 		public var heroURL: URL?
 
+		/// AppMaster: true when the identifier above was read from inside the IPA itself (feed v15);
+		/// false = the dashboard's value, which may differ from the IPA's; nil = another source.
+		public var idVerified: Bool?
+		/// AppMaster: the version written inside the IPA (what the install manifest must announce).
+		public var ipaVersion: String?
+
 		public var marketplaceID: String?
 
 		public struct Screenshots: Decodable, Hashable, Sendable {
@@ -329,6 +335,8 @@ extension ASRepository {
 			self.ageRating = try? container.decodeIfPresent(String.self, forKey: .ageRating)
 			self.genre = try? container.decodeIfPresent(String.self, forKey: .genre)
 			self.heroURL = try? container.decodeIfPresent(URL.self, forKey: .heroURL)
+			self.idVerified = try? container.decodeIfPresent(Bool.self, forKey: .idVerified)
+			self.ipaVersion = try? container.decodeIfPresent(String.self, forKey: .ipaVersion)
 			
 			if
 				let marketplaceID = try container.decodeIfPresent(String.self, forKey: .marketplaceID),
@@ -388,7 +396,7 @@ extension ASRepository {
 			     localizedDescription, iconURL, tintColor, size, category, section, downloads, beta
 			case permissions, appPermissions
 			case screenshots, screenshotURLs, descriptionEN
-			case rating, ratingCount, ageRating, genre, heroURL
+			case rating, ratingCount, ageRating, genre, heroURL, idVerified, ipaVersion
 			case marketplaceID
 		}
 		
