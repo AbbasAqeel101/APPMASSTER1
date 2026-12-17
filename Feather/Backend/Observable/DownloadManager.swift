@@ -37,6 +37,8 @@ class Download: Identifiable, @unchecked Sendable {
 	/// AppMaster: sign with the default certificate and install right after the
 	/// download/import finishes (see `OneTapInstaller`).
 	var autoInstall: Bool = false
+	/// AppMaster v63: big one-tap apps use the iOS background session and get no early prompt.
+	var isLarge: Bool = false
 	/// Set by `AppFileHandler` once the IPA has been imported into the Library.
 	var importedUUID: String?
 	/// Consecutive automatic retries of a one-tap download (reset whenever bytes arrive).
@@ -136,7 +138,7 @@ class DownloadManager: NSObject, ObservableObject {
 	}
 
 	private func _urlSession(for download: Download) -> URLSession {
-		download.autoInstall ? _foregroundSession : _session
+		download.autoInstall && !download.isLarge ? _foregroundSession : _session
 	}
 	
 	func startDownload(
@@ -163,7 +165,7 @@ class DownloadManager: NSObject, ObservableObject {
 		}
 		
 		if autoInstall {
-			_startParallel(download)
+			_startOneTap(download)
 		} else {
 			let task = _urlSession(for: download).downloadTask(with: Self.browserRequest(url))
 			download.task = task
@@ -174,7 +176,8 @@ class DownloadManager: NSObject, ObservableObject {
 		
 		#if !targetEnvironment(macCatalyst)
 		if #available(iOS 26.0, *) {
-			BackgroundTaskManager.shared.startTask(for: id, filename: download.displayName)
+			// one-tap: started by _startOneTap, only for small apps (its expiration cancels the download)
+			if !autoInstall { BackgroundTaskManager.shared.startTask(for: id, filename: download.displayName) }
 		} else {
 			_updateBackgroundAudioState()
 		}
@@ -183,6 +186,67 @@ class DownloadManager: NSObject, ObservableObject {
 		return download
 	}
 	
+	/// Apps of this size or bigger count as "large".
+	static let largeAppBytes: Int64 = 500 * 1024 * 1024
+
+	/// Asks the host for the file size (one byte range request). 0 = unknown.
+	static func probeSize(_ url: URL, completion: @escaping (Int64) -> Void) {
+		var request = browserRequest(url)
+		request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+		request.timeoutInterval = 10
+		final class Probe: NSObject, URLSessionDataDelegate {
+			let done: (Int64) -> Void
+			init(_ done: @escaping (Int64) -> Void) { self.done = done }
+			func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+				var size = max(0, response.expectedContentLength)
+				if let http = response as? HTTPURLResponse, http.statusCode == 206 {
+					size = http.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last.flatMap { Int64($0) } ?? 0
+				}
+				completionHandler(.cancel) // the headers are enough
+				DispatchQueue.main.async { self.done(size) }
+				session.invalidateAndCancel()
+			}
+			func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+				guard let error = error as NSError?, error.code != NSURLErrorCancelled else { return }
+				DispatchQueue.main.async { self.done(0) }
+				session.invalidateAndCancel()
+			}
+		}
+		let session = URLSession(configuration: .ephemeral, delegate: Probe(completion), delegateQueue: nil)
+		session.dataTask(with: request).resume()
+	}
+
+	private func _startOneTap(_ download: Download) {
+		Self.probeSize(download.url) { [weak self] size in
+			guard let self, self.getDownloadIndex(by: download.id) != nil else { return }
+			guard size >= Self.largeAppBytes else {
+				#if !targetEnvironment(macCatalyst)
+				if #available(iOS 26.0, *) {
+					BackgroundTaskManager.shared.startTask(for: download.id, filename: download.displayName)
+				}
+				#endif
+				self._startParallel(download)
+				return
+			}
+
+			// IPA + unpacked app + signed IPA: about four times the download
+			let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+			if let free = values?.volumeAvailableCapacityForImportantUsage, free > 0, free < size * 4 {
+				self.downloads.removeAll { $0.id == download.id }
+				let need = ByteCountFormatter.string(fromByteCount: size * 4, countStyle: .file)
+				OneTapInstaller.shared.fail(String.localized("Not enough free space. This app needs about %@.", arguments: need))
+				return
+			}
+
+			download.isLarge = true
+			OneTapInstaller.shared.markLarge()
+			// handed to the iOS download service: it goes on when the store is in the background
+			let task = self._session.downloadTask(with: Self.browserRequest(download.url))
+			download.task = task
+			task.resume()
+		}
+	}
+
 	/// Several connections at once; falls back to the single-connection download when the
 	/// host can't do ranges or a part keeps failing.
 	private func _startParallel(_ download: Download) {

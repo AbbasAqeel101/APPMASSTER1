@@ -119,7 +119,8 @@ struct DownloadButtonView: View {
 				name: app.currentName,
 				identifier: app.id,
 				version: app.ipaVersion ?? app.currentVersion,
-				iconURL: app.iconURL?.absoluteString
+				iconURL: app.iconURL?.absoluteString,
+				url: url
 			)
 		}
 	}
@@ -154,7 +155,8 @@ struct DownloadButtonView: View {
 					name: target.currentName,
 					identifier: target.id,
 					version: target.ipaVersion ?? target.currentVersion,
-					iconURL: target.iconURL?.absoluteString
+					iconURL: target.iconURL?.absoluteString,
+					url: url
 				)
 			}
 		}

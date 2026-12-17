@@ -20823,6 +20823,46 @@
           }
         }
       }
+    },
+    "Not enough free space. This app needs about %@." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المساحة الفارغة لا تكفي. هذا التطبيق يحتاج تقريباً %@."
+          }
+        }
+      }
+    },
+    "Downloaded. Open the store to finish preparing." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اكتمل التحميل. افتح المتجر لإكمال التجهيز."
+          }
+        }
+      }
+    },
+    "Preparing %@..." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ تجهيز %@..."
+          }
+        }
+      }
+    },
+    "Signing %@..." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ توقيع %@..."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

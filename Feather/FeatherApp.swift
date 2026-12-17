@@ -704,24 +704,7 @@ enum AppUpdateRequest {
 		// show something right away: the person came from another app and is waiting
 		OneTapInstaller.shared.showChecking()
 
-		// The iOS "wants to install" prompt only needs the app's name / version / icon: with the hint it
-		// opens NOW, while the IPA address is being resolved and the download is starting underneath
-		// (the local install server holds the IPA request until the signed app is ready).
-		var promptOpened = false
-		if
-			let hint,
-			OneTapInstaller.shared.earlyAllowed(identifier: bundle, name: hint.name, verified: nil),
-			OneTapInstaller.shared.begin(name: hint.name)
-		{
-			OneTapInstaller.shared.setReturnBundle(bundle)
-			OneTapInstaller.shared.presentEarlyPrompt(
-				name: hint.name,
-				identifier: bundle,
-				version: hint.version,
-				iconURL: hint.icon
-			)
-			promptOpened = true
-		}
+		// the prompt opens after the link is known, so large apps can be told apart
 
 		_fetchLatest(bundle: bundle, identity: identity) { latest in
 			guard
@@ -738,7 +721,7 @@ enum AppUpdateRequest {
 			DispatchQueue.main.async {
 				// an old finished / failed download of the same IPA must not be reused
 				DownloadManager.shared.discardStaleDownloads(for: ipaURL)
-				let autoInstall = promptOpened ? true : OneTapInstaller.shared.begin(name: name)
+				let autoInstall = OneTapInstaller.shared.begin(name: name)
 				OneTapInstaller.shared.setStoreTag(name: name, ipa: ipaURL.absoluteString)
 				_ = DownloadManager.shared.startDownload(
 					from: ipaURL,
@@ -747,14 +730,15 @@ enum AppUpdateRequest {
 					autoInstall: autoInstall,
 					displayName: name
 				)
-				if autoInstall && !promptOpened && OneTapInstaller.shared.earlyAllowed(identifier: bundle, name: name, verified: nil) {
+				if autoInstall && OneTapInstaller.shared.earlyAllowed(identifier: bundle, name: name, verified: nil) {
 					// after the iOS prompt is accepted the store brings the person back to this app
 					OneTapInstaller.shared.setReturnBundle(bundle)
 					OneTapInstaller.shared.presentEarlyPrompt(
 						name: name,
 						identifier: bundle,
 						version: latest.ipaVersion ?? latest.version,
-						iconURL: latest.icon
+						iconURL: latest.icon,
+						url: ipaURL
 					)
 				}
 			}

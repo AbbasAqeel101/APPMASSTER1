@@ -56,6 +56,11 @@ final class OneTapInstaller: ObservableObject {
 	@Published private(set) var downloadFraction: Double = 0
 	@Published private(set) var downloadDetail: String = ""
 
+	/// AppMaster v63: the current one-tap app is large (progress bar, prompt only when ready).
+	@Published private(set) var isLarge = false
+
+	func markLarge() { isLarge = true }
+
 	private var _lastSample: (date: Date, bytes: Int64)?
 	private var _bytesPerSecond: Double = 0
 	private var _lastPublish = Date.distantPast
@@ -156,10 +161,18 @@ final class OneTapInstaller: ObservableObject {
 	func markPreparing() {
 		if case .downloading(let name) = phase {
 			_set(.preparing(name))
+			if isLarge {
+				_startBackgroundKeepAlive()
+				if UIApplication.shared.applicationState != .active {
+					// replaced by "Ready to install" if signing also finishes in the background
+					_notifyReadyToInstall(name, body: .localized("Downloaded. Open the store to finish preparing."))
+				}
+			}
 		}
 	}
 
 	private func _resetDownloadStats() {
+		isLarge = false
 		downloadFraction = 0
 		downloadDetail = ""
 		_lastSample = nil
@@ -416,7 +429,17 @@ final class OneTapInstaller: ObservableObject {
 	/// Opens the iOS "wants to install" prompt right away. The local install server holds the
 	/// IPA request until download + signing are done, so the person can accept the prompt and
 	/// leave the store; iOS then installs the app by itself.
-	func presentEarlyPrompt(name: String, identifier: String?, version: String?, iconURL: String? = nil) {
+	func presentEarlyPrompt(name: String, identifier: String?, version: String?, iconURL: String? = nil, url: URL) {
+		// large apps: no early prompt, iOS would sit waiting for minutes and give up
+		DownloadManager.probeSize(url) { [weak self] size in
+			guard let self, size < DownloadManager.largeAppBytes else { return }
+			// cancelled, failed or already past downloading while we were asking
+			guard case .downloading = self.phase else { return }
+			self._openEarlyPrompt(name: name, identifier: identifier, version: version, iconURL: iconURL)
+		}
+	}
+
+	private func _openEarlyPrompt(name: String, identifier: String?, version: String?, iconURL: String?) {
 		let defaults = UserDefaults.standard
 		guard defaults.object(forKey: "AppMaster.earlyPrompt") as? Bool ?? true else { return }
 		// only the default way of installing (iOS prompt through the local server)
@@ -614,10 +637,10 @@ final class OneTapInstaller: ObservableObject {
 	/// The install prompt can only open while the store is on screen, so when signing finished
 	/// in the background a notification tells the person the app is ready; tapping it opens the
 	/// store and the prompt appears right away.
-	private func _notifyReadyToInstall(_ name: String) {
+	private func _notifyReadyToInstall(_ name: String, body: String? = nil) {
 		let content = UNMutableNotificationContent()
 		content.title = name.isEmpty ? "AppMaster" : name
-		content.body = String.localized("Ready to install. Tap to install.")
+		content.body = body ?? String.localized("Ready to install. Tap to install.")
 		content.sound = .default
 		let request = UNNotificationRequest(
 			identifier: "appmaster.readyToInstall",
@@ -731,8 +754,17 @@ struct OneTapToastView: View {
 		switch _installer.phase {
 		case .idle:
 			return nil
-		case .downloading, .preparing, .signing, .ready:
-			// no progress capsule any more: the iOS install prompt appears right away
+		case .downloading(let name):
+			guard _installer.isLarge else { return nil }
+			return ("\(name)  \(Int(_installer.downloadFraction * 100))%", nil, true)
+		case .preparing(let name):
+			guard _installer.isLarge else { return nil }
+			return (String.localized("Preparing %@...", arguments: name), nil, true)
+		case .signing(let name):
+			guard _installer.isLarge else { return nil }
+			return (String.localized("Signing %@...", arguments: name), nil, true)
+		case .ready:
+			// small apps: the iOS prompt is already up; large ones get it now
 			return nil
 		case .failed(let message):
 			return (message, "exclamationmark.triangle.fill", false)
@@ -759,15 +791,15 @@ struct OneTapToastView: View {
 								.font(AppFont.caption)
 								.foregroundStyle(.secondary)
 								.lineLimit(1)
+
+							ProgressView(value: _installer.downloadFraction)
+								.progressViewStyle(.linear)
 						}
 					}
 
 					Spacer(minLength: 8)
 
-					if _isDownloading, _installer.downloadFraction > 0 {
-						ProgressView(value: _installer.downloadFraction)
-							.progressViewStyle(.circular)
-					} else if content.isBusy {
+					if content.isBusy && !_isDownloading {
 						ProgressView()
 					} else if let icon = content.icon {
 						Image(systemName: icon)
@@ -776,13 +808,14 @@ struct OneTapToastView: View {
 				}
 				.padding(.horizontal, 20)
 				.padding(.vertical, 14)
-				.background(.regularMaterial, in: Capsule())
-				.overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+				.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+				.overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
 				.shadow(color: .black.opacity(0.18), radius: 10, y: 4)
 				.transition(.move(edge: .bottom).combined(with: .opacity))
 			}
 		}
 		.animation(.smooth, value: _installer.phase)
+		.animation(.smooth, value: _installer.isLarge)
 		.allowsHitTesting(false)
 	}
 }
