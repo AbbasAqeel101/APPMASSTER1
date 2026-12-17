@@ -72,6 +72,7 @@ $(PLATFORMS): deps
 		/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:$$N:CFBundleURLName string app.appmaster.update" "$$PLIST"; \
 		/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:$$N:CFBundleURLSchemes array" "$$PLIST"; \
 		/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:$$N:CFBundleURLSchemes:0 string appmaster" "$$PLIST"; \
+		/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:$$N:CFBundleURLSchemes:1 string appmasterstore" "$$PLIST"; \
 	fi
 
 	codesign --force --sign - --timestamp=none _build/Payload/AppMaster.app

@@ -64,7 +64,7 @@ struct FeatherApp: App {
 			.environment(\.locale, _locale)
 			.environment(\.layoutDirection, _layoutDirection)
 			.onOpenURL { url in
-				if url.scheme?.lowercased() == "appmaster", url.host?.lowercased() == "verified" {
+				if ["appmaster", "appmasterstore"].contains(url.scheme?.lowercased() ?? ""), url.host?.lowercased() == "verified" {
 					gate.handleVerifiedURL()
 				}
 			}

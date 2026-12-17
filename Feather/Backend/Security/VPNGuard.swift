@@ -128,11 +128,6 @@ struct VPNBlockView: View {
 			Color.black.opacity(0.55).ignoresSafeArea()
 
 			VStack(spacing: 14) {
-				// AppMaster v59: a stop sign instead of the store icon
-				Text(verbatim: "✋🏻")
-					.font(.system(size: 64))
-				.padding(.top, 4)
-
 				Text(verbatim: _title)
 					.font(.system(size: 24, weight: .bold))
 					.foregroundStyle(.white)
