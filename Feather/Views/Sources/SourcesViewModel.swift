@@ -139,8 +139,10 @@ final class SourcesViewModel: ObservableObject {
 	private static func _download(_ url: URL, cacheKey: URL, attempts: Int = 3) async -> ASRepository? {
 		for attempt in 0..<attempts {
 			if Task.isCancelled { return nil }
-			var request = URLRequest(url: url)
-			request.timeoutInterval = 35
+			// AppMaster v62: the store feed comes from Cloudflare first; any failure falls back to Supabase
+			let mirror = attempt == 0 ? Self._mirror(url) : nil
+			var request = URLRequest(url: mirror ?? url)
+			request.timeoutInterval = mirror == nil ? 35 : 12
 			if let (data, response) = try? await _session.data(for: request),
 			   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
 			   let repo = try? JSONDecoder().decode(ASRepository.self, from: data) {
@@ -152,6 +154,12 @@ final class SourcesViewModel: ObservableObject {
 			}
 		}
 		return nil
+	}
+
+	private static func _mirror(_ url: URL) -> URL? {
+		guard url.host == "seemtaruyoixqdfdqwfv.supabase.co",
+			  url.lastPathComponent == "app-catalog-feed" else { return nil }
+		return URL(string: "https://feed.appmaster.app/functions/v1/app-catalog-feed")
 	}
 
 	/// AppMaster v59: while the intro / activation screens are on screen the catalog is already being

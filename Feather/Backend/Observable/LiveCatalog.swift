@@ -14,7 +14,8 @@ import UIKit
 final class LiveCatalog: @unchecked Sendable {
 	static let shared = LiveCatalog()
 
-	private static let stampURL = "https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/app-latest?stamp=1"
+	private static let stampURL = "https://feed.appmaster.app/functions/v1/app-latest?stamp=1"
+	private static let backupURL = "https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/app-latest?stamp=1"
 
 	private var _stamp: String?
 	private var _task: Task<Void, Never>?
@@ -43,20 +44,26 @@ final class LiveCatalog: @unchecked Sendable {
 		Task { await poll() }
 	}
 
+	private func _fetchStamp(_ base: String) async -> String? {
+		guard let url = URL(string: base + "&t=\(Int(Date().timeIntervalSince1970))") else { return nil }
+		var request = URLRequest(url: url)
+		request.cachePolicy = .reloadIgnoringLocalCacheData
+		request.timeoutInterval = 10
+		guard let (data, response) = try? await URLSession.shared.data(for: request),
+			  (response as? HTTPURLResponse)?.statusCode == 200,
+			  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+		return json["stamp"] as? String
+	}
+
 	private func poll(force: Bool = false) async {
 		let isActive = await MainActor.run { UIApplication.shared.applicationState == .active }
 		guard !_busy, isActive else { return }
 		_busy = true
 		defer { _busy = false }
 
-		guard let url = URL(string: Self.stampURL + "&t=\(Int(Date().timeIntervalSince1970))") else { return }
-		var request = URLRequest(url: url)
-		request.cachePolicy = .reloadIgnoringLocalCacheData
-		request.timeoutInterval = 10
-		guard let (data, response) = try? await URLSession.shared.data(for: request),
-			  (response as? HTTPURLResponse)?.statusCode == 200,
-			  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-			  let stamp = json["stamp"] as? String else { return }
+		var value = await _fetchStamp(Self.stampURL)
+		if value == nil { value = await _fetchStamp(Self.backupURL) }
+		guard let stamp = value else { return }
 
 		let previous = _stamp
 		_stamp = stamp
