@@ -686,6 +686,49 @@ final class OneTapInstaller: ObservableObject {
 		if Thread.isMainThread { run() } else { DispatchQueue.main.async(execute: run) }
 	}
 
+	// MARK: Server signing (large apps, AppMaster v65)
+
+	/// Server signing uses the subscriber's certificate on the platform, so it is only for the
+	/// plain one-tap install (no Customize options that would have to be applied on the device).
+	var canUseServerSigning: Bool { !_customizeMode && _customization == nil && !_cancelRequested }
+
+	/// The signing server took over: no download on the device, only a status in the toast.
+	func beginServerSigning(name: String) {
+		markLarge()
+		_set(.signing(name))
+		_startBackgroundKeepAlive()
+	}
+
+	/// The server finished: open the iOS install prompt (waits for the store to be on screen).
+	func serverSigningFinished(name: String, installURL: URL) {
+		let open: () -> Void = { [weak self] in
+			guard let self else { return }
+			if let observer = self._activeObserver {
+				NotificationCenter.default.removeObserver(observer)
+				self._activeObserver = nil
+			}
+			UIApplication.shared.open(installURL)
+			self._stopBackgroundKeepAlive()
+			self._set(.idle)
+		}
+		let run = { [weak self] in
+			guard let self else { return }
+			if UIApplication.shared.applicationState == .active {
+				open()
+			} else {
+				self._set(.ready(name), hideAfter: nil)
+				self._notifyReadyToInstall(name)
+				if let observer = self._activeObserver { NotificationCenter.default.removeObserver(observer) }
+				self._activeObserver = NotificationCenter.default.addObserver(
+					forName: UIApplication.didBecomeActiveNotification,
+					object: nil,
+					queue: .main
+				) { _ in DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: open) }
+			}
+		}
+		if Thread.isMainThread { run() } else { DispatchQueue.main.async(execute: run) }
+	}
+
 	// MARK: Storage helpers
 
 	private func _importedApp(uuid: String) -> Imported? {

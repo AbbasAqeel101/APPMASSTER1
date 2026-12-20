@@ -41,7 +41,7 @@ final class StoreGate: ObservableObject {
 
 	// MARK: Keys
 	nonisolated static let referralKey = "AppMaster.gate.referral"
-	private static let _sessionKey = "AppMaster.gate.session"
+	private nonisolated static let _sessionKey = "AppMaster.gate.session"
 	private static let _verifiedAtKey = "AppMaster.gate.verifiedAt"
 	private static let _pointsKey = "AppMaster.gate.points"
 	private static let _nameKey = "AppMaster.gate.name"
@@ -84,6 +84,12 @@ final class StoreGate: ObservableObject {
 	}
 
 	var isAllowed: Bool { state == .allowed }
+
+	/// The session id the platform knows this device by (nil before the first verification).
+	nonisolated static var sessionID: String? {
+		let value = UserDefaults.standard.string(forKey: _sessionKey)
+		return (value?.count == 32) ? value : nil
+	}
 
 	// MARK: Session
 	private var _session: String {

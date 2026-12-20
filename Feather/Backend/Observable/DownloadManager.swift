@@ -229,22 +229,35 @@ class DownloadManager: NSObject, ObservableObject {
 				return
 			}
 
-			// IPA + unpacked app + signed IPA: about four times the download
-			let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-			if let free = values?.volumeAvailableCapacityForImportantUsage, free > 0, free < size * 4 {
-				self.downloads.removeAll { $0.id == download.id }
-				let need = ByteCountFormatter.string(fromByteCount: size * 4, countStyle: .file)
-				OneTapInstaller.shared.fail(String.localized("Not enough free space. This app needs about %@.", arguments: need))
+			// AppMaster v65: large apps are signed on the platform's server (no download on the device);
+			// anything that stops that (not configured, not eligible...) continues the old way below.
+			if OneTapInstaller.shared.canUseServerSigning {
+				ServerSigner.run(download: download) { [weak self] in
+					guard let self, self.getDownloadIndex(by: download.id) != nil else { return }
+					self._startLargeOnDevice(download, size: size)
+				}
 				return
 			}
-
-			download.isLarge = true
-			OneTapInstaller.shared.markLarge()
-			// handed to the iOS download service: it goes on when the store is in the background
-			let task = self._session.downloadTask(with: Self.browserRequest(download.url))
-			download.task = task
-			task.resume()
+			self._startLargeOnDevice(download, size: size)
 		}
+	}
+
+	private func _startLargeOnDevice(_ download: Download, size: Int64) {
+		// IPA + unpacked app + signed IPA: about four times the download
+		let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+		if let free = values?.volumeAvailableCapacityForImportantUsage, free > 0, free < size * 4 {
+			self.downloads.removeAll { $0.id == download.id }
+			let need = ByteCountFormatter.string(fromByteCount: size * 4, countStyle: .file)
+			OneTapInstaller.shared.fail(String.localized("Not enough free space. This app needs about %@.", arguments: need))
+			return
+		}
+
+		download.isLarge = true
+		OneTapInstaller.shared.markLarge()
+		// handed to the iOS download service: it goes on when the store is in the background
+		let task = self._session.downloadTask(with: Self.browserRequest(download.url))
+		download.task = task
+		task.resume()
 	}
 
 	/// Several connections at once; falls back to the single-connection download when the
