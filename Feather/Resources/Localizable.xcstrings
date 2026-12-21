@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Server request error. Contact support." : {"localizations":{"ar":{"stringUnit":{"state":"translated","value":"خطأ في طلبات الخادم، تواصل مع الإدارة"}}}},
     "%@ available on device": {
       "extractionState": "manual",
       "localizations": {

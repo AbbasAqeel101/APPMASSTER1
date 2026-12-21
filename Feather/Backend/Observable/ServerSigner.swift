@@ -2,13 +2,12 @@
 //  ServerSigner.swift
 //  AppMaster
 //
-//  Large apps (500 MB and more) are signed on the platform's signing server instead of the
+//  Every one-tap install is signed on the platform's signing server instead of the
 //  device: the store never downloads the IPA, it asks the Supabase function `store-sign`
 //  (which checks the subscription and holds the API secret), waits for the job and opens the
 //  iOS install prompt with the link the server returns.
 //
-//  If anything is not available (function not configured, no certificate, app not in the
-//  store, no network...) `fallback` runs and the old on-device path continues.
+//  If the server can't take the job the person is told to contact support.
 //
 
 import Foundation
@@ -27,30 +26,29 @@ enum ServerSigner {
 		var error: String?
 	}
 
-	static func run(download: Download, fallback: @escaping () -> Void) {
-		guard let session = StoreGate.sessionID else { fallback(); return }
+	static func run(download: Download) {
 		let id = download.id
 		let name = download.displayName
 		let ipa = download.url.absoluteString
+		let failed = String.localized("Server request error. Contact support.")
+		// shown on the tap itself, before anything goes over the network
+		download.isLarge = true
+		OneTapInstaller.shared.beginServerSigning(name: name)
+
+		guard let session = StoreGate.sessionID else {
+			DispatchQueue.main.async { _abort(id, failed) }
+			return
+		}
 
 		Task.detached(priority: .userInitiated) {
 			let started = await _call(["action": "start", "session": session, "ipa_url": ipa])
 
 			guard started.ok, let job = started.id else {
 				await MainActor.run {
-					if started.reason == "busy" {
-						_abort(id, String.localized("The signing server is busy. Try again in a minute."))
-					} else {
-						fallback()
-					}
+					guard DownloadManager.shared.getDownloadIndex(by: id) != nil else { return }
+					_abort(id, started.reason == "busy" ? String.localized("The signing server is busy. Try again in a minute.") : failed)
 				}
 				return
-			}
-
-			await MainActor.run {
-				guard DownloadManager.shared.getDownloadIndex(by: id) != nil else { return }
-				download.isLarge = true
-				OneTapInstaller.shared.beginServerSigning(name: name)
 			}
 
 			let deadline = Date().addingTimeInterval(_maxWait)

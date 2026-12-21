@@ -217,6 +217,12 @@ class DownloadManager: NSObject, ObservableObject {
 	}
 
 	private func _startOneTap(_ download: Download) {
+		// AppMaster v66: every one-tap install is signed on the server, right away
+		if OneTapInstaller.shared.canUseServerSigning {
+			ServerSigner.run(download: download)
+			return
+		}
+		// only "Customize" still works on the device
 		Self.probeSize(download.url) { [weak self] size in
 			guard let self, self.getDownloadIndex(by: download.id) != nil else { return }
 			guard size >= Self.largeAppBytes else {
@@ -229,15 +235,6 @@ class DownloadManager: NSObject, ObservableObject {
 				return
 			}
 
-			// AppMaster v65: large apps are signed on the platform's server (no download on the device);
-			// anything that stops that (not configured, not eligible...) continues the old way below.
-			if OneTapInstaller.shared.canUseServerSigning {
-				ServerSigner.run(download: download) { [weak self] in
-					guard let self, self.getDownloadIndex(by: download.id) != nil else { return }
-					self._startLargeOnDevice(download, size: size)
-				}
-				return
-			}
 			self._startLargeOnDevice(download, size: size)
 		}
 	}

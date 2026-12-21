@@ -33,9 +33,10 @@ struct DownloadButtonView: View {
 		ZStack {
 			if let quiet = downloadManager.getDownload(by: app.currentUniqueId), quiet.autoInstall {
 				// no ring: only a dimmed button (it cannot be tapped twice); the download goes on in the background
+				// AppMaster v66: a spinner where "Get" was, until the server is done
 				_pill(.localized("Get"), prominent: true)
-					.opacity(0.4)
-					.allowsHitTesting(false)
+					.hidden()
+					.overlay(ProgressView())
 					.compatTransition()
 			} else if let currentDownload = downloadManager.getDownload(by: app.currentUniqueId) {
 				ZStack {
