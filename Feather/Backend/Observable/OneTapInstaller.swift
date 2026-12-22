@@ -690,7 +690,61 @@ final class OneTapInstaller: ObservableObject {
 
 	/// Server signing uses the subscriber's certificate on the platform, so it is only for the
 	/// plain one-tap install (no Customize options that would have to be applied on the device).
-	var canUseServerSigning: Bool { !_customizeMode && _customization == nil && !_cancelRequested }
+	var canUseServerSigning: Bool {
+		guard !_customizeMode, !_cancelRequested else { return false }
+		guard let custom = _customization else { return true }
+		return _serverCanApply(custom)
+	}
+
+	/// What the server can change for a customized install. nil = keep the app's own value.
+	struct ServerCustomization {
+		var identifier: String?
+		var name: String?
+		var version: String?
+		var icon: UIImage?
+	}
+
+	/// Only identifier / name / version / icon, with the subscriber's default certificate.
+	private func _serverCanApply(_ custom: Customization) -> Bool {
+		if let chosen = custom.certificate, chosen.objectID != _defaultCertificate()?.objectID { return false }
+		var changed = custom.options
+		let base = OptionsManager.shared.options
+		changed.appName = base.appName
+		changed.appVersion = base.appVersion
+		changed.appIdentifier = base.appIdentifier
+		return changed == base && custom.options.injectionFiles.isEmpty && custom.options.signingOption == .default
+	}
+
+	/// Called once when the server takes the job; `identifier` / `name` are resolved with the
+	/// same rules as device signing (typed value, PPQ string, per-app mappings).
+	func takeServerCustomization() -> ServerCustomization? {
+		let tag = storeTag
+		let custom = _customization
+		_customization = nil
+		guard let custom else { return nil }
+		let options = _resolveOptions(
+			base: custom.options,
+			custom: custom,
+			certificate: custom.certificate ?? _defaultCertificate(),
+			identifier: _customIdentifierBase,
+			name: tag?.name
+		)
+		func value(_ text: String?) -> String? { (text ?? "").isEmpty ? nil : text }
+		return ServerCustomization(
+			identifier: value(options.appIdentifier),
+			name: value(options.appName),
+			version: value(options.appVersion),
+			icon: custom.icon
+		)
+	}
+	private var _customIdentifierBase: String?
+	func setCustomIdentifierBase(_ identifier: String?) { _customIdentifierBase = identifier }
+
+	/// The prompt was already shown when the job started: just finish quietly.
+	func serverDeliveryReady() {
+		_stopBackgroundKeepAlive()
+		_set(.idle)
+	}
 
 	/// The signing server took over: no download on the device, only a status in the toast.
 	func beginServerSigning(name: String) {

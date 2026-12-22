@@ -143,6 +143,7 @@ struct DownloadButtonView: View {
 			let autoInstall = installer.begin(name: target.currentName, customization: customization)
 			installer.setStoreTag(name: target.currentName, ipa: url.absoluteString)
 			DownloadCounter.report(url: url)
+			installer.setCustomIdentifierBase(target.id)
 			_ = manager.startDownload(
 				from: url,
 				id: target.currentUniqueId,

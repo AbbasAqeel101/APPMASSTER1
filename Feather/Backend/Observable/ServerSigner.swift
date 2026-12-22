@@ -26,7 +26,29 @@ enum ServerSigner {
 		var error: String?
 	}
 
-	static func run(download: Download) {
+	/// The customize options in the shape the server expects (icon as ready PNG sizes).
+	private static func _payload(_ custom: OneTapInstaller.ServerCustomization) -> [String: Any] {
+		var out: [String: Any] = [:]
+		if let value = custom.identifier { out["bundle_id"] = value }
+		if let value = custom.name { out["name"] = value }
+		if let value = custom.version { out["version"] = value }
+		if let icon = custom.icon {
+			var icons: [String: String] = [:]
+			for side in [120, 152, 180] {
+				let format = UIGraphicsImageRendererFormat()
+				format.scale = 1
+				let size = CGSize(width: side, height: side)
+				let data = UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
+					icon.draw(in: CGRect(origin: .zero, size: size))
+				}
+				icons["\(side)"] = data.base64EncodedString()
+			}
+			out["icons"] = icons
+		}
+		return out
+	}
+
+	static func run(download: Download, custom: OneTapInstaller.ServerCustomization? = nil) {
 		let id = download.id
 		let name = download.displayName
 		let ipa = download.url.absoluteString
@@ -34,6 +56,7 @@ enum ServerSigner {
 		// shown on the tap itself, before anything goes over the network
 		download.isLarge = true
 		OneTapInstaller.shared.beginServerSigning(name: name)
+		let customBody = custom.map { _payload($0) }
 
 		guard let session = StoreGate.sessionID else {
 			DispatchQueue.main.async { _abort(id, failed) }
@@ -41,7 +64,9 @@ enum ServerSigner {
 		}
 
 		Task.detached(priority: .userInitiated) {
-			let started = await _call(["action": "start", "session": session, "ipa_url": ipa])
+			var body: [String: Any] = ["action": "start", "session": session, "ipa_url": ipa, "early": true]
+			if let customBody { body["custom"] = customBody }
+			let started = await _call(body)
 
 			guard started.ok, let job = started.id else {
 				await MainActor.run {
@@ -49,6 +74,20 @@ enum ServerSigner {
 					_abort(id, started.reason == "busy" ? String.localized("The signing server is busy. Try again in a minute.") : failed)
 				}
 				return
+			}
+
+			// the server already knows what it will deliver: show the iOS prompt right now,
+			// iOS waits for the file while the server downloads and signs it
+			var prompted = false
+			if let link = _installLink(started.installURL) {
+				prompted = await MainActor.run { () -> Bool in
+					guard
+						DownloadManager.shared.getDownloadIndex(by: id) != nil,
+						UIApplication.shared.applicationState == .active
+					else { return false }
+					UIApplication.shared.open(link)
+					return true
+				}
 			}
 
 			let deadline = Date().addingTimeInterval(_maxWait)
@@ -72,6 +111,13 @@ enum ServerSigner {
 
 				switch reply.status {
 				case "done":
+					if prompted {
+						await MainActor.run {
+							DownloadManager.shared.downloads.removeAll { $0.id == id }
+							OneTapInstaller.shared.serverDeliveryReady()
+						}
+						return
+					}
 					guard let link = _installLink(reply.installURL) else {
 						await MainActor.run { _abort(id, String.localized("The signing server returned no install link.")) }
 						return
@@ -110,7 +156,7 @@ enum ServerSigner {
 		return URL(string: "itms-services://?action=download-manifest&url=\(encoded)")
 	}
 
-	private static func _call(_ body: [String: String]) async -> _Reply {
+	private static func _call(_ body: [String: Any]) async -> _Reply {
 		var request = URLRequest(url: _endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
 		request.httpMethod = "POST"
 		request.setValue("application/json", forHTTPHeaderField: "Content-Type")
