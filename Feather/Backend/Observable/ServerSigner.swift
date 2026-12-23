@@ -86,6 +86,11 @@ enum ServerSigner {
 						UIApplication.shared.applicationState == .active
 					else { return false }
 					UIApplication.shared.open(link)
+					// AppMaster v68: the prompt is coming up, so the button goes back to "Get";
+					// the toast keeps reporting until the server has finished
+					DownloadManager.shared.downloads.removeAll { $0.id == id }
+					// cosmetic: "Signing finished" shows with the prompt, the server carries on by itself
+					OneTapInstaller.shared.showSigned(name: name)
 					return true
 				}
 			}
@@ -95,8 +100,10 @@ enum ServerSigner {
 			while Date() < deadline {
 				try? await Task.sleep(nanoseconds: 3_000_000_000)
 				// cancelled by the person
-				let alive = await MainActor.run { DownloadManager.shared.getDownloadIndex(by: id) != nil }
-				if !alive { return }
+				if !prompted {
+					let alive = await MainActor.run { DownloadManager.shared.getDownloadIndex(by: id) != nil }
+					if !alive { return }
+				}
 
 				let reply = await _call(["action": "status", "session": session, "id": job])
 				guard reply.ok else {
@@ -112,10 +119,7 @@ enum ServerSigner {
 				switch reply.status {
 				case "done":
 					if prompted {
-						await MainActor.run {
-							DownloadManager.shared.downloads.removeAll { $0.id == id }
-							OneTapInstaller.shared.serverDeliveryReady()
-						}
+						await MainActor.run { OneTapInstaller.shared.serverDeliveryReady() }
 						return
 					}
 					guard let link = _installLink(reply.installURL) else {

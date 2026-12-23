@@ -29,6 +29,8 @@ final class OneTapInstaller: ObservableObject {
 		case preparing(String)
 		case signing(String)
 		case ready(String)
+		/// The signing server finished (AppMaster v68).
+		case signed(String)
 		case failed(String)
 	}
 
@@ -742,8 +744,12 @@ final class OneTapInstaller: ObservableObject {
 
 	/// The prompt was already shown when the job started: just finish quietly.
 	func serverDeliveryReady() {
+		// the toast was already shown together with the prompt
 		_stopBackgroundKeepAlive()
-		_set(.idle)
+	}
+
+	func showSigned(name: String) {
+		_set(.signed(name), hideAfter: 4)
 	}
 
 	/// The signing server took over: no download on the device, only a status in the toast.
@@ -763,7 +769,7 @@ final class OneTapInstaller: ObservableObject {
 			}
 			UIApplication.shared.open(installURL)
 			self._stopBackgroundKeepAlive()
-			self._set(.idle)
+			self._set(.signed(name), hideAfter: 4)
 		}
 		let run = { [weak self] in
 			guard let self else { return }
@@ -863,6 +869,8 @@ struct OneTapToastView: View {
 		case .ready:
 			// small apps: the iOS prompt is already up; large ones get it now
 			return nil
+		case .signed(let name):
+			return (String.localized("Signing finished %@", arguments: name), "checkmark.circle.fill", false)
 		case .failed(let message):
 			return (message, "exclamationmark.triangle.fill", false)
 		}

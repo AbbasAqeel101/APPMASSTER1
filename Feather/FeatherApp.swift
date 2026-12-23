@@ -830,7 +830,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 		didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
 	) -> Bool {
 		Bundle.applyStoredLanguageOverrideIfNeeded()
-		VPNGuard.shared.start()
+		// AppMaster v68: VPN block turned off for now (a new version of it comes later)
 		_createPipeline()
 		_createDocumentsDirectories()
 		ResetView.clearWorkCache()

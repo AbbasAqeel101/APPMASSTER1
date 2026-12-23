@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Signing finished %@" : {"localizations":{"ar":{"stringUnit":{"state":"translated","value":"انتهى التوقيع %@"}},"en":{"stringUnit":{"state":"translated","value":"Signing finished %@"}}}},
     "Server request error. Contact support." : {"localizations":{"ar":{"stringUnit":{"state":"translated","value":"خطأ في طلبات الخادم، تواصل مع الإدارة"}}}},
     "%@ available on device": {
       "extractionState": "manual",
