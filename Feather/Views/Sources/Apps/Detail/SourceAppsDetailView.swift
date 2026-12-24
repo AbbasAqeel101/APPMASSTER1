@@ -445,7 +445,9 @@ extension SourceAppsDetailView {
 	/// "تحديث جديد" for the first week, then "قبل أسبوع" / "قبل أسبوعين" / "قبل 3 أسابيع", then months, then years.
 	private func _updateLabel(_ date: Date) -> String {
 		let days = Calendar.current.dateComponents([.day], from: date, to: Date()).day ?? 0
-		if days < 7 { return _t("تحديث جديد", "New update") }
+		if app.isNewApp { return _t("تطبيق جديد", "New app") }
+		if app.isNewUpdate { return _t("تحديث جديد", "New update") }
+		if days < 7 { return _t("قبل أيام", "A few days ago") }
 		if days < 28 {
 			let weeks = days / 7
 			switch weeks {

@@ -2,10 +2,8 @@
 //  EditProfileView.swift
 //  AppMaster
 //
-//  Profile > Profile: change the photo, the display name, and share the
-//  personal referral link. Stored locally for now; once the Profile screen
-//  is wired to the company backend this should read/write the account
-//  record tied to the device instead.
+//  Profile > Profile: subscription cards (plan, device, referral code), the
+//  certificate download and, behind the pencil, the photo and name.
 //
 
 import SwiftUI
@@ -18,42 +16,210 @@ struct EditProfileView: View {
 	@AppStorage("AppMaster.profilePhotoVersion") private var _photoVersion: Int = 0
 
 	@State private var _pickerItem: PhotosPickerItem?
-	@State private var _didCopyLink = false
+	@State private var _didCopy = false
+	@State private var _isEditing = false
+	@State private var _isDownloading = false
+	@State private var _files: _CertificateFiles?
+	@State private var _message: String?
+
+	private struct _CertificateFiles: Identifiable {
+		let id = UUID()
+		let urls: [URL]
+	}
 
 	private var _hasPhoto: Bool {
 		AppMasterProfile.loadPhoto() != nil
 	}
 
+	private var _name: String {
+		if !_profileName.isEmpty { return _profileName }
+		return gate.subscriberName.isEmpty ? .localized("Guest") : gate.subscriberName
+	}
+
+	private var _code: String { gate.referralCode.isEmpty ? "—" : gate.referralCode }
+
+	/// The name saved on the dashboard; "iPhone" when there is none.
+	private var _device: String {
+		gate.deviceName.isEmpty ? UIDevice.current.model : gate.deviceName
+	}
+
 	// MARK: Body
 	var body: some View {
-		NBList(.localized("Profile")) {
-			_photoSection()
-
-			Section(.localized("Name")) {
-				TextField(.localized("Name"), text: $_profileName)
-			}
-			.appRowBackground()
-
-			_referralSection()
-		}
-		.onChange(of: _pickerItem) { newItem in
-			guard let newItem else { return }
-			Task {
-				if
-					let data = try? await newItem.loadTransferable(type: Data.self),
-					let image = UIImage(data: data)
-				{
-					AppMasterProfile.savePhoto(image)
-					_photoVersion += 1
+		ScrollView {
+			VStack(alignment: .leading, spacing: 12) {
+				_card {
+					ProfileAvatarView(size: 60)
+					VStack(alignment: .leading, spacing: 4) {
+						Text(_name).font(AppFont.title3.bold())
+						Text(verbatim: _code).foregroundStyle(.secondary)
+					}
 				}
-				_pickerItem = nil
+
+				_title(.localized("Current Plan"))
+				_card {
+					Image(systemName: "crown.fill")
+						.font(.system(size: 24))
+						.foregroundStyle(.white)
+						.frame(width: 60, height: 60)
+						.background(Circle().fill(LinearGradient(colors: [Color(red: 0.95, green: 0.80, blue: 0.42), Color(red: 0.66, green: 0.48, blue: 0.14)], startPoint: .top, endPoint: .bottom)))
+					VStack(alignment: .leading, spacing: 4) {
+						Text(.localized("VIP Member")).font(AppFont.title3.bold())
+						Text(gate.planName.isEmpty ? "VIP" : gate.planName).foregroundStyle(.secondary)
+					}
+				}
+
+				_title(.localized("My Device"))
+				_card {
+					Image(systemName: "iphone")
+						.font(.system(size: 66, weight: .ultraLight))
+						.frame(width: 60)
+					VStack(alignment: .leading, spacing: 5) {
+						Text(verbatim: _device).font(AppFont.title3.bold())
+						Text(verbatim: "UDID: \(gate.udid.isEmpty ? "—" : gate.udid)")
+							.font(.system(size: 13))
+							.foregroundStyle(.secondary)
+							.lineLimit(1)
+							.minimumScaleFactor(0.7)
+							.textSelection(.enabled)
+						Text(.localized("Referral Code: %@", arguments: _code))
+							.font(.system(size: 14))
+							.foregroundStyle(.secondary)
+					}
+				}
+
+				_button(.localized("Download Certificate"), symbol: "square.and.arrow.down.fill", busy: _isDownloading) {
+					_download()
+				}
+				.padding(.top, 6)
+
+				_button(.localized(_didCopy ? "Copied" : "Copy Code"), symbol: _didCopy ? "checkmark" : "doc.on.doc.fill") {
+					UIPasteboard.general.string = gate.referralCode
+					UINotificationFeedbackGenerator().notificationOccurred(.success)
+					_didCopy = true
+					DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { _didCopy = false }
+				}
+				.disabled(gate.referralCode.isEmpty)
+			}
+			.padding(16)
+		}
+		.background(AppTheme.background.ignoresSafeArea())
+		.navigationTitle(.localized("Profile"))
+		.toolbar {
+			ToolbarItem(placement: .topBarTrailing) {
+				Button { _isEditing = true } label: { Image(systemName: "pencil") }
+			}
+		}
+		.sheet(isPresented: $_isEditing) { _editSheet() }
+		.sheet(item: $_files) { files in
+			_ShareSheet(urls: files.urls)
+		}
+		.alert(_message ?? "", isPresented: Binding(get: { _message != nil }, set: { if !$0 { _message = nil } })) {
+			Button(.localized("OK"), role: .cancel) {}
+		}
+		.task {
+			// the device name / UDID come with the subscription check
+			if gate.udid.isEmpty { await gate.check(silent: true) }
+		}
+	}
+
+	private func _download() {
+		guard !_isDownloading else { return }
+		_isDownloading = true
+		Task { @MainActor in
+			defer { _isDownloading = false }
+			do {
+				_files = _CertificateFiles(urls: try await gate.certificateFiles())
+			} catch StoreGate.CertificateError.missing {
+				_message = .localized("No certificate is linked to your subscription.")
+			} catch {
+				_message = .localized("Could not download the certificate.")
 			}
 		}
 	}
 }
 
-// MARK: - Sections
+// MARK: - Pieces
+private struct _ShareSheet: UIViewControllerRepresentable {
+	let urls: [URL]
+
+	func makeUIViewController(context: Context) -> UIActivityViewController {
+		let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+		// the files hold a private key: nothing stays in the temporary folder
+		controller.completionWithItemsHandler = { _, _, _, _ in
+			for url in urls { try? FileManager.default.removeItem(at: url) }
+		}
+		return controller
+	}
+
+	func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
 extension EditProfileView {
+	private func _title(_ title: String) -> some View {
+		Text(title)
+			.font(AppFont.subheadline)
+			.foregroundStyle(.secondary)
+			.padding(.horizontal, 12)
+			.padding(.top, 14)
+	}
+
+	private func _card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+		HStack(spacing: 16) {
+			content()
+			Spacer(minLength: 0)
+		}
+		.padding(18)
+		.overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+	}
+
+	private func _button(_ title: String, symbol: String, busy: Bool = false, action: @escaping () -> Void) -> some View {
+		Button(action: action) {
+			HStack(spacing: 10) {
+				if busy {
+					ProgressView().tint(Color(uiColor: .systemBackground))
+				} else {
+					Image(systemName: symbol)
+				}
+				Text(title).font(AppFont.headline)
+			}
+			.foregroundStyle(Color(uiColor: .systemBackground))
+			.frame(maxWidth: .infinity, minHeight: 54)
+			.background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.primary))
+		}
+		.buttonStyle(.plain)
+	}
+
+	private func _editSheet() -> some View {
+		NavigationStack {
+			Form {
+				_photoSection()
+				Section(.localized("Name")) {
+					TextField(.localized("Name"), text: $_profileName)
+				}
+				.appRowBackground()
+			}
+			.navigationTitle(.localized("Edit Profile"))
+			.toolbar {
+				ToolbarItem(placement: .confirmationAction) {
+					Button(.localized("Done")) { _isEditing = false }
+				}
+			}
+			.onChange(of: _pickerItem) { newItem in
+				guard let newItem else { return }
+				Task {
+					if
+						let data = try? await newItem.loadTransferable(type: Data.self),
+						let image = UIImage(data: data)
+					{
+						AppMasterProfile.savePhoto(image)
+						_photoVersion += 1
+					}
+					_pickerItem = nil
+				}
+			}
+		}
+	}
+
 	@ViewBuilder
 	private func _photoSection() -> some View {
 		Section {
@@ -76,47 +242,5 @@ extension EditProfileView {
 			.padding(.vertical, 8)
 		}
 		.listRowBackground(EmptyView())
-	}
-
-	@ViewBuilder
-	private func _referralSection() -> some View {
-		// AppMaster v58: only the plain code (letters + digits), not a link. The new subscriber types
-		// it on the subscription page and both of them get a point.
-		let code = gate.referralCode
-		Section {
-			Text(verbatim: code.isEmpty ? "—" : code)
-				.font(.system(size: 22, weight: .bold, design: .monospaced))
-				.foregroundStyle(code.isEmpty ? Color.secondary : Color.primary)
-				.textSelection(.enabled)
-				.frame(maxWidth: .infinity, alignment: .center)
-				.padding(.vertical, 6)
-
-			Button {
-				UIPasteboard.general.string = code
-				UINotificationFeedbackGenerator().notificationOccurred(.success)
-				_didCopyLink = true
-				DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-					_didCopyLink = false
-				}
-			} label: {
-				Label {
-					Text(.localized(_didCopyLink ? "Copied" : "Copy Code"))
-				} icon: {
-					Image(systemName: _didCopyLink ? "checkmark" : "doc.on.doc")
-				}
-			}
-			.disabled(code.isEmpty)
-
-			if !code.isEmpty {
-				ShareLink(item: code) {
-					Label(.localized("Share Code"), systemImage: "square.and.arrow.up")
-				}
-			}
-		} header: {
-			Text(.localized("Referral Code"))
-		} footer: {
-			Text(.localized("Share this code with a new subscriber. When they enter it on the subscription page, you both get a point."))
-		}
-		.appRowBackground()
 	}
 }

@@ -165,6 +165,10 @@ extension ASRepository {
 		public var version: String?
 
 		public var versionDate: DateParsed?
+		/// last REAL update on the platform (the version changed)
+		public var updatedAt: DateParsed?
+		/// when the app was added to the store
+		public var addedAt: DateParsed?
 		
 		public var date: DateParsed?
 
@@ -272,6 +276,9 @@ extension ASRepository {
 				forKey: .versionDate
 			)
 			
+			self.updatedAt = try container.decodeIfPresent(DateParsed.self, forKey: .updatedAt)
+			self.addedAt = try container.decodeIfPresent(DateParsed.self, forKey: .addedAt)
+
 			self.date = try container.decodeIfPresent(
 				DateParsed.self,
 				forKey: .date
@@ -392,6 +399,7 @@ extension ASRepository {
 			case id = "bundleIdentifier"
 			case name, subtitle, description
 			case developer = "developerName"
+			case updatedAt, addedAt
 			case versions, version, versionDate, date, versionDescription, downloadURL,
 			     localizedDescription, iconURL, tintColor, size, category, section, downloads, beta
 			case permissions, appPermissions

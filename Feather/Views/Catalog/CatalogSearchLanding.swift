@@ -26,6 +26,19 @@ private struct _SeededGenerator: RandomNumberGenerator {
 
 struct CatalogSearchLanding: View {
 	let entries: [CatalogEntry]
+	let catalog: CatalogSnapshot
+
+	/// computed once per feed change (and every 3 days), not on every redraw
+	private static var _cache: (key: String, suggestions: [CatalogEntry], tiles: [Any])?
+
+	private var _content: (suggestions: [CatalogEntry], tiles: [_Tile]) {
+		let key = catalog.key + "|\(Int(Date().timeIntervalSince1970 / (3 * 24 * 3600)))|\(Locale.current.identifier)|\(String.localized("Most Downloaded Apps"))"
+		if let c = Self._cache, c.key == key, let tiles = c.tiles as? [_Tile] { return (c.suggestions, tiles) }
+		let suggestions = _suggestions
+		let tiles = _tiles
+		if !entries.isEmpty { Self._cache = (key, suggestions, tiles) }
+		return (suggestions, tiles)
+	}
 
 	private struct _Tile: Identifiable {
 		let id: String
@@ -57,7 +70,7 @@ struct CatalogSearchLanding: View {
 	/// AppMaster v58: the suggestions are no longer the same apps every time. Every 3 days a new
 	/// random set of apps is picked (the same set all that time, so it does not jump while browsing).
 	private var _suggestions: [CatalogEntry] {
-		let pool = CompanyCatalog.entries(of: .apps, from: entries) + CompanyCatalog.entries(of: .games, from: entries)
+		let pool = catalog.apps + catalog.games
 		let candidates = (pool.isEmpty ? entries : pool).filter { $0.app.iconURL != nil }
 		guard !candidates.isEmpty else { return Array(entries.prefix(5)) }
 
@@ -70,8 +83,8 @@ struct CatalogSearchLanding: View {
 
 	private var _tiles: [_Tile] {
 		var tiles: [_Tile] = []
-		let apps = CompanyCatalog.entries(of: .apps, from: entries)
-		let games = CompanyCatalog.entries(of: .games, from: entries)
+		let apps = catalog.apps
+		let games = catalog.games
 		tiles.append(_Tile(id: "top-apps", title: .localized("Most Downloaded Apps"), symbol: "star.fill",
 			colors: Self._palette[0], entries: _byDownloads(apps)))
 		tiles.append(_Tile(id: "top-games", title: .localized("Most Downloaded Games"), symbol: "gamecontroller.fill",
@@ -81,7 +94,7 @@ struct CatalogSearchLanding: View {
 		var index = 2
 		for kind in [CompanyCatalog.Kind.apps, CompanyCatalog.Kind.games] {
 			let tab = kind == .apps ? apps : games
-			for name in CompanyCatalog.categories(of: kind, all: entries, tab: tab) {
+			for name in catalog.categories(of: kind) {
 				let list = tab.filter { $0.category == name }
 				tiles.append(_Tile(id: "cat-\(name)", title: name, symbol: "square.grid.2x2.fill",
 					colors: Self._palette[index % Self._palette.count], entries: _byDownloads(list)))
@@ -112,7 +125,7 @@ struct CatalogSearchLanding: View {
 				.font(AppFont.title2.bold())
 				.padding(.horizontal)
 			VStack(spacing: 0) {
-				ForEach(_suggestions) { entry in
+				ForEach(_content.suggestions) { entry in
 					CatalogRowView(entry: entry)
 						.padding(.horizontal)
 						.padding(.vertical, 6)
@@ -129,7 +142,7 @@ struct CatalogSearchLanding: View {
 				.font(AppFont.title2.bold())
 				.padding(.horizontal)
 			LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-				ForEach(_tiles) { tile in
+				ForEach(_content.tiles) { tile in
 					NavigationLink {
 						CatalogEntriesListView(title: tile.title, entries: tile.entries)
 					} label: {

@@ -43,9 +43,12 @@ struct SourcesView: View {
 			NBListAdaptable {
 				if !_filteredSources.isEmpty {
 					Section {
-						NavigationLink {
-							SourceAppsView(object: Array(_visibleSources), viewModel: viewModel)
-						} label: {
+						ZStack(alignment: .leading) {
+							NavigationLink {
+								SourceAppsView(object: Array(_visibleSources), viewModel: viewModel)
+							} label: { EmptyView() }
+							.opacity(0)
+
 							let isRegular = horizontalSizeClass != .compact
 							HStack(spacing: 18) {
 								Image("Repositories").appIconStyle()
@@ -62,7 +65,6 @@ struct SourcesView: View {
 									: nil
 							)
 						}
-						.buttonStyle(.plain)
 					}
 					.appRowBackground()
 					
@@ -71,12 +73,13 @@ struct SourcesView: View {
 						secondary: _filteredSources.count.description
 					) {
 						ForEach(_filteredSources) { source in
-							NavigationLink {
-								SourceAppsView(object: [source], viewModel: viewModel)
-							} label: {
+							ZStack(alignment: .leading) {
+								NavigationLink {
+									SourceAppsView(object: [source], viewModel: viewModel)
+								} label: { EmptyView() }
+								.opacity(0)
 								SourcesCellView(source: source)
 							}
-							.buttonStyle(.plain)
 						}
 					}
 				}

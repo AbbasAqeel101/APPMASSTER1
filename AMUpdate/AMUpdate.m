@@ -23,6 +23,8 @@
 // v43: newest version of ONE app straight from the table (no cache). The feed above is cached for
 // up to 5 minutes on the server, so it is only used as a fallback now.
 #define AMU_LATEST   @"https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/app-latest"
+// v70: the signing server signs the update and returns the iOS install link, without opening the store
+#define AMU_UPDATE   @"https://sign.appmaster.app/api/update"
 #define AMU_SCHEME   @"appmaster"
 #define AMU_SETTINGS @"https://seemtaruyoixqdfdqwfv.supabase.co/rest/v1/app_settings?key=eq.update_alert&select=value"
 #define AMU_ANON     @"sb_publishable_9_H2pUoJ1HTBhYnBR2bsRA_fR0L66s3"
@@ -176,6 +178,9 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 	UIButton *_ignoreButton;
 	UIStackView *_secondaryRow;
 	UIStackView *_installingBox;
+	UILabel *_statusLabel;
+	UILabel *_hintLabel;
+	BOOL _storeOnly;
 	UIImageView *_iconView;
 	BOOL _installing;
 }
@@ -311,6 +316,8 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 	_installingBox.alignment = UIStackViewAlignmentCenter;
 	_installingBox.spacing = 10;
 	_installingBox.hidden = YES;
+	_statusLabel = installing;
+	_hintLabel = hint;
 
 	UIStackView *bottom = [[UIStackView alloc] initWithArrangedSubviews:@[_installingBox, _updateButton, _secondaryRow]];
 	bottom.translatesAutoresizingMaskIntoConstraints = NO;
@@ -371,6 +378,70 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 - (void)tapUpdate {
 	if (_installing) return;
 	[self setInstalling:YES];
+
+	// signed by the server: needs the token written into this app when it was signed
+	if (AMUTag(@"AMToken").length && !_storeOnly) {
+		[self updateFromServer];
+	} else {
+		[self updateThroughStore];
+	}
+}
+
+- (void)updateFromServer {
+	_statusLabel.text = AMUT(@"جارٍ تجهيز التحديث…", @"Preparing the update…");
+	_hintLabel.text = AMUT(@"ستظهر نافذة التثبيت، اضغط «تثبيت» وسيتحدّث التطبيق في مكانه.",
+	                       @"The install prompt will appear. Tap Install and the app updates in place.");
+
+	NSDictionary *info = [NSBundle mainBundle].infoDictionary;
+	NSString *display = AMUString(info[@"CFBundleDisplayName"]);
+	if (!display.length) display = AMUString(info[@"CFBundleName"]);
+	NSDictionary *body = @{ @"token": AMUTag(@"AMToken"),
+	                        @"bundle": [NSBundle mainBundle].bundleIdentifier ?: @"",
+	                        @"name": AMUTag(@"AMStoreName").length ? AMUTag(@"AMStoreName") : (self.appName ?: @""),
+	                        @"ipa": AMUTag(@"AMStoreIPA"),
+	                        @"display": display,
+	                        @"icon": self.iconURL ?: @"" };
+
+	NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:AMU_UPDATE]
+	                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+	                                                    timeoutInterval:40];
+	request.HTTPMethod = @"POST";
+	[request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+	request.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+
+	__weak AMUViewController *weakSelf = self;
+	[[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+		id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+		NSString *link = [json isKindOfClass:[NSDictionary class]] ? AMUString(((NSDictionary *)json)[@"install_url"]) : @"";
+		dispatch_async(dispatch_get_main_queue(), ^{
+			AMUViewController *strongSelf = weakSelf;
+			if (!strongSelf) return;
+			if (![link hasPrefix:@"itms-services://"]) {
+				[strongSelf serverFailed];
+				return;
+			}
+			[[UIApplication sharedApplication] openURL:[NSURL URLWithString:link] options:@{} completionHandler:^(BOOL success) {
+				if (!success) { [weakSelf serverFailed]; return; }
+				// give the person a way back if the prompt was cancelled
+				dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+					[weakSelf setInstalling:NO];
+				});
+			}];
+		});
+	}] resume];
+}
+
+/// the server could not do it: the button now goes through the store, as before
+- (void)serverFailed {
+	_storeOnly = YES;
+	[self setInstalling:NO];
+	[_updateButton setTitle:AMUT(@"التحديث من المتجر", @"Update in the Store") forState:UIControlStateNormal];
+}
+
+- (void)updateThroughStore {
+	_statusLabel.text = AMUT(@"جارٍ فتح المتجر…", @"Opening the store…");
+	_hintLabel.text = AMUT(@"سيجهّز المتجر التحديث بشهادتك ثم تظهر نافذة التثبيت.",
+	                       @"The store prepares the update, then the install prompt appears.");
 
 	// the store does the work with the subscriber's own certificate
 	// the name / version / icon the sheet already shows travel with the link: the store opens the

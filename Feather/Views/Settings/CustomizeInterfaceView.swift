@@ -131,15 +131,7 @@ struct CustomizeInterfaceView: View {
 	@ViewBuilder
 	private func _row(_ chip: CategoryChip) -> some View {
 		HStack {
-			if chip.isCustom {
-				NavigationLink {
-					CustomCategoryAppsView(key: chip.key, kind: _kind, entries: CompanyCatalog.entries(of: _kind, from: _all))
-				} label: {
-					Text(verbatim: chip.title)
-				}
-			} else {
-				Text(verbatim: chip.title)
-			}
+			Text(verbatim: chip.title)
 			Spacer(minLength: 0)
 			Button {
 				_renameText = chip.title
@@ -148,6 +140,15 @@ struct CustomizeInterfaceView: View {
 				Image(systemName: "pencil")
 			}
 			.buttonStyle(.borderless)
+		}
+		// the whole row opens the category, without the ">" arrow
+		.background {
+			if chip.isCustom {
+				NavigationLink {
+					CustomCategoryAppsView(key: chip.key, kind: _kind, entries: CompanyCatalog.snapshot(sources: Array(_sources), viewModel: viewModel).entries(of: _kind))
+				} label: { EmptyView() }
+				.opacity(0)
+			}
 		}
 	}
 }
@@ -177,11 +178,14 @@ struct CustomCategoryAppsView: View {
 				} label: {
 					HStack {
 						FRIconCellView(title: entry.app.currentName, subtitle: entry.app.currentVersion ?? "", iconUrl: entry.app.iconURL)
-						Spacer()
+						Spacer(minLength: 0)
 						if selected.contains(appKey) {
 							Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
 						}
 					}
+					// the whole row is tappable, not only the icon and the text
+					.frame(maxWidth: .infinity)
+					.contentShape(Rectangle())
 				}
 				.buttonStyle(.plain)
 			}

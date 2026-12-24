@@ -42,7 +42,8 @@ struct CatalogSearchView: View {
 				if _isSearching {
 					_resultsList()
 				} else {
-					CatalogSearchLanding(entries: CompanyCatalog.entries(sources: Array(_sources), viewModel: viewModel))
+					let catalog = CompanyCatalog.snapshot(sources: Array(_sources), viewModel: viewModel)
+					CatalogSearchLanding(entries: catalog.all, catalog: catalog)
 				}
 			}
 			.navigationTitle(.localized("Search"))
@@ -51,7 +52,7 @@ struct CatalogSearchView: View {
 		.task(id: Array(_sources)) {
 			await viewModel.fetchSources(_sources)
 		}
-		.task(id: viewModel.sources.count) {
+		.task(id: viewModel.revision) {
 			let entries = CompanyCatalog.entries(sources: Array(_sources), viewModel: viewModel)
 			let built = await Task.detached(priority: .userInitiated) {
 				CatalogSearchIndex.build(from: entries)
@@ -65,9 +66,15 @@ struct CatalogSearchView: View {
 			}
 			let query = _searchText
 			let items = _items
-			let found = await Task.detached(priority: .userInitiated) {
+			// a newer letter cancels the older search instead of letting them pile up
+			let work = Task.detached(priority: .userInitiated) {
 				CatalogSearchIndex.search(query, in: items)
-			}.value
+			}
+			let found = await withTaskCancellationHandler {
+				await work.value
+			} onCancel: {
+				work.cancel()
+			}
 			if Task.isCancelled { return }
 			_results = found
 			_limit = 60
@@ -79,18 +86,22 @@ struct CatalogSearchView: View {
 extension CatalogSearchView {
 	@ViewBuilder
 	fileprivate func _resultsList() -> some View {
-		List {
-			ForEach(_results.prefix(_limit)) { entry in
-				CatalogRowView(entry: entry)
-			}
-			if _results.count > _limit {
-				Color.clear
-					.frame(height: 1)
-					.listRowSeparator(.hidden)
-					.onAppear { _limit += 60 }
+		ScrollView {
+			LazyVStack(spacing: 0) {
+				ForEach(_results.prefix(_limit)) { entry in
+					CatalogRowView(entry: entry)
+						.padding(.horizontal)
+						.padding(.vertical, 6)
+					Divider().padding(.leading, 76)
+				}
+				if _results.count > _limit {
+					Color.clear
+						.frame(height: 1)
+						.onAppear { _limit += 60 }
+				}
 			}
 		}
-		.listStyle(.plain)
+		.scrollDismissesKeyboard(.interactively)
 		.overlay {
 			if _results.isEmpty {
 				if viewModel.sources.isEmpty || _items.isEmpty {

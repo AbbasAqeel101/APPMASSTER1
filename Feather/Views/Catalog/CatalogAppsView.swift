@@ -22,6 +22,7 @@ struct CatalogAppsView: View {
 	@State private var _selectedCategory: String?
 	@State private var _isLibraryPresenting = false
 	@State private var _limit = 60
+	@Environment(\.layoutDirection) private var _direction
 	// @State (not @StateObject): the scroll offset must NOT re-run this whole page on every frame;
 	// only the pinned bar observes it
 	@State private var _topBlur = TopBlurState()
@@ -36,8 +37,8 @@ struct CatalogAppsView: View {
 		kind == .games ? .localized("Games") : .localized("Apps")
 	}
 
-	private var _allEntries: [CatalogEntry] {
-		CompanyCatalog.entries(sources: Array(_sources), viewModel: viewModel)
+	private var _catalog: CatalogSnapshot {
+		CompanyCatalog.snapshot(sources: Array(_sources), viewModel: viewModel)
 	}
 
 	private func _visible(from entries: [CatalogEntry], selected: String?) -> [CatalogEntry] {
@@ -57,9 +58,10 @@ struct CatalogAppsView: View {
 
 	// MARK: Body
 	var body: some View {
-		let all = _allEntries
-		let entries = CompanyCatalog.entries(of: kind, from: all)
-		let baseCategories = CompanyCatalog.categories(of: kind, all: all, tab: entries)
+		let catalog = _catalog
+		let all = catalog.all
+		let entries = catalog.entries(of: kind)
+		let baseCategories = catalog.categories(of: kind)
 		let categories = _prefs.chips(for: kind, base: baseCategories)
 		let selected = _validSelection(categories)
 		let visible = _visible(from: entries, selected: selected)
@@ -86,18 +88,15 @@ struct CatalogAppsView: View {
 								.padding(.bottom, 10)
 						}
 
-						// "Recently updated": the apps whose update was approved from the platform,
-						// in the order they were updated (All chip only)
-						let recent = selected == nil ? _recentlyUpdated(visible) : []
-						if selected == nil {
+						// "All" holds every app, the latest updated first; a category keeps its own order
+						let list = selected == nil ? catalog.recent(of: kind) : visible
+						if selected == nil, !list.isEmpty {
 							Text(.localized("Recently Updated"))
 								.font(.system(size: 22, weight: .bold))
 								.frame(maxWidth: .infinity, alignment: .leading)
 								.padding(.horizontal, 16)
 								.padding(.top, 6)
 								.padding(.bottom, 4)
-							_rows(recent)
-							Color.clear.frame(height: 10)
 						}
 
 						// inside a category the apps start a little lower, away from the chips
@@ -105,11 +104,9 @@ struct CatalogAppsView: View {
 							Color.clear.frame(height: 14)
 						}
 
-						// the apps shown under "Recently updated" are not repeated below
-						let recentIDs = Set(recent.map(\.id))
-						_rows(Array(visible.filter { !recentIDs.contains($0.id) }.prefix(_limit)))
+						_rows(Array(list.prefix(_limit)))
 
-						if visible.count > _limit {
+						if list.count > _limit {
 							Color.clear
 								.frame(height: 1)
 								.onAppear { _limit += 60 }
@@ -155,6 +152,8 @@ struct CatalogAppsView: View {
 	/// Download (Library) + bell, both white, inside one grey translucent pill, on the physical left.
 	private var _fixedButtons: some View {
 		HStack(spacing: 0) {
+			// Arabic: physical left (as before). English: physical right, away from the title.
+			if _direction == .leftToRight { Spacer(minLength: 0) }
 			HStack(spacing: 4) {
 				// the Library of downloaded apps is reachable from both Apps and Games
 				Button {
@@ -169,9 +168,9 @@ struct CatalogAppsView: View {
 			// dark grey / near black, like the Library's own buttons pill
 			.background(Capsule().fill(Color(white: 0.11)))
 			.overlay(Capsule().strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
-			Spacer(minLength: 0)
+			if _direction == .rightToLeft { Spacer(minLength: 0) }
 		}
-		// always on the physical left side, whatever the language direction is
+		// physical sides
 		.environment(\.layoutDirection, .leftToRight)
 		.padding(.horizontal, 16)
 		.padding(.top, 2)
@@ -191,25 +190,6 @@ struct CatalogAppsView: View {
 					.padding(.leading, 86)
 			}
 		}
-	}
-
-	/// Apps updated in the last 7 days. They are listed in the order they were updated
-	/// (the first updated app first, the last updated one at the end).
-	private static let _recentNewestFirst = false
-
-	private func _recentlyUpdated(_ entries: [CatalogEntry]) -> [CatalogEntry] {
-		let dated: [(CatalogEntry, Date)] = entries.compactMap { entry in
-			guard let date = entry.app.updateDate else { return nil }
-			return (entry, date)
-		}
-		let recent = dated.filter { $0.0.app.isNewUpdate }
-		// nothing in the last 7 days: the last updated app stays in the section
-		if recent.isEmpty {
-			if let latest = dated.max(by: { $0.1 < $1.1 }) { return [latest.0] }
-			return []
-		}
-		let sorted = recent.sorted { Self._recentNewestFirst ? $0.1 > $1.1 : $0.1 < $1.1 }
-		return Array(sorted.prefix(20).map { $0.0 })
 	}
 
 	@ViewBuilder

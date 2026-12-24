@@ -35,7 +35,7 @@ struct FavoritesView: View {
 		let entries = _entries
 		List {
 			ForEach(entries) { entry in
-				CatalogRowView(entry: entry)
+				CatalogRowView(entry: entry, inList: true)
 			}
 			.onDelete { offsets in
 				for index in offsets {

@@ -85,8 +85,13 @@ final class SourcesViewModel: ObservableObject {
 	private let _dataService = NBFetchService()
 	
 	var isFinished = true
+	/// bumped on every catalog change, so screens can cache what they derive from it
+	private(set) var revision = 0
 	@Published var sources: [AltSource: ASRepository] = [:] {
-		didSet { HeroImages.prefetch(Array(sources.values)) }
+		didSet {
+			revision &+= 1
+			HeroImages.prefetch(Array(sources.values))
+		}
 	}
 	
 	// MARK: Disk cache

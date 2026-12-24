@@ -46,6 +46,8 @@ final class StoreGate: ObservableObject {
 	private static let _pointsKey = "AppMaster.gate.points"
 	private static let _nameKey = "AppMaster.gate.name"
 	private static let _planKey = "AppMaster.gate.plan"
+	private static let _udidKey = "AppMaster.gate.udid"
+	private static let _deviceKey = "AppMaster.gate.device"
 	nonisolated static let profileNameKey = "AppMaster.profileName"
 
 	private static let _endpoint = "https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/store-gate"
@@ -66,6 +68,8 @@ final class StoreGate: ObservableObject {
 	/// the subscriber's name / plan as they are in the dashboard (cached for offline use)
 	@Published private(set) var subscriberName: String
 	@Published private(set) var planName: String
+	@Published private(set) var udid: String
+	@Published private(set) var deviceName: String
 
 	private var _didOpenSafari = false
 	private var _launchChecked = false
@@ -81,6 +85,8 @@ final class StoreGate: ObservableObject {
 		points = defaults.integer(forKey: Self._pointsKey)
 		subscriberName = defaults.string(forKey: Self._nameKey) ?? ""
 		planName = defaults.string(forKey: Self._planKey) ?? ""
+		udid = defaults.string(forKey: Self._udidKey) ?? ""
+		deviceName = defaults.string(forKey: Self._deviceKey) ?? ""
 	}
 
 	var isAllowed: Bool { state == .allowed }
@@ -168,6 +174,12 @@ final class StoreGate: ObservableObject {
 			planName = info.plan
 			defaults.set(info.name, forKey: Self._nameKey)
 			defaults.set(info.plan, forKey: Self._planKey)
+			if !info.udid.isEmpty {
+				udid = info.udid
+				deviceName = info.device
+				defaults.set(info.udid, forKey: Self._udidKey)
+				defaults.set(info.device, forKey: Self._deviceKey)
+			}
 			if (defaults.string(forKey: Self.profileNameKey) ?? "").isEmpty, !info.name.isEmpty {
 				defaults.set(info.name, forKey: Self.profileNameKey)
 			}
@@ -207,8 +219,48 @@ final class StoreGate: ObservableObject {
 		state = .activation
 	}
 
+	// MARK: Certificate files
+	enum CertificateError: Error { case missing, failed }
+
+	/// The subscriber's own certificate files, written to a temporary folder for the share sheet.
+	func certificateFiles() async throws -> [URL] {
+		guard let url = URL(string: Self._endpoint), let session = Self.sessionID else { throw CertificateError.failed }
+		var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+		request.httpMethod = "POST"
+		request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		request.httpBody = try? JSONSerialization.data(withJSONObject: ["action": "certificate", "session": session])
+
+		guard
+			let (data, _) = try? await URLSession.shared.data(for: request),
+			let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+		else { throw CertificateError.failed }
+		guard (json["ok"] as? Bool) == true else {
+			throw (json["reason"] as? String) == "no_certificate" ? CertificateError.missing : CertificateError.failed
+		}
+		guard
+			let p12 = (json["p12"] as? String).flatMap({ Data(base64Encoded: $0) }),
+			let profile = (json["mobileprovision"] as? String).flatMap({ Data(base64Encoded: $0) })
+		else { throw CertificateError.failed }
+
+		let folder = FileManager.default.temporaryDirectory.appendingPathComponent("certificate", isDirectory: true)
+		try? FileManager.default.removeItem(at: folder)
+		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+		var files = [
+			folder.appendingPathComponent("certificate.p12"),
+			folder.appendingPathComponent("profile.mobileprovision"),
+		]
+		try p12.write(to: files[0])
+		try profile.write(to: files[1])
+		if let password = json["password"] as? String, !password.isEmpty {
+			files.append(folder.appendingPathComponent("password.txt"))
+			try Data(password.utf8).write(to: files[2])
+		}
+		return files
+	}
+
 	// MARK: Network
-	private struct _Info { let referral: String; let points: Int; let name: String; let plan: String }
+	private struct _Info { let referral: String; let points: Int; let name: String; let plan: String; let udid: String; let device: String }
 
 	private func _request() async -> Result<_Info, Problem> {
 		guard let url = URL(string: Self._endpoint) else { return .failure(.network) }
@@ -231,7 +283,9 @@ final class StoreGate: ObservableObject {
 			let points = (json["points"] as? Int) ?? Int((json["points"] as? Double) ?? 0)
 			let name = ((json["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 			let plan = ((json["plan"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-			return .success(_Info(referral: code, points: points, name: name, plan: plan))
+			let udid = (json["udid"] as? String) ?? ""
+			let device = (json["device_name"] as? String) ?? ""
+			return .success(_Info(referral: code, points: points, name: name, plan: plan, udid: udid, device: device))
 		}
 
 		switch json["reason"] as? String {

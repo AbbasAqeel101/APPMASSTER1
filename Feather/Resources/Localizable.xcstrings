@@ -1,6 +1,14 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "No certificate is linked to your subscription.":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"لا توجد شهادة مرتبطة باشتراكك."}}}},
+    "Could not download the certificate.":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"تعذّر تنزيل الشهادة."}}}},
+    "Referral Code: %@":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"رمز الإحالة: %@"}}}},
+    "Download Certificate":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"تنزيل الشهادة"}}}},
+    "VIP Member":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"عضو VIP"}}}},
+    "My Device":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"جهازي"}}}},
+    "Current Plan":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"الخطة الحالية"}}}},
+    "New App":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"تطبيق جديد"}}}},
     "Signing finished %@" : {"localizations":{"ar":{"stringUnit":{"state":"translated","value":"انتهى التوقيع %@"}},"en":{"stringUnit":{"state":"translated","value":"Signing finished %@"}}}},
     "Server request error. Contact support." : {"localizations":{"ar":{"stringUnit":{"state":"translated","value":"خطأ في طلبات الخادم، تواصل مع الإدارة"}}}},
     "%@ available on device": {
@@ -3749,23 +3757,7 @@
         }
       }
     },
-    "Copy Code": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "نسخ الكود"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy Code"
-          }
-        }
-      }
-    },
+    "Copy Code": {"extractionState":"manual","localizations":{"ar":{"stringUnit":{"state":"translated","value":"نسخ الرمز"}},"en":{"stringUnit":{"state":"translated","value":"Copy Code"}}}},
     "Copy Download URLs": {
       "extractionState": "manual",
       "localizations": {

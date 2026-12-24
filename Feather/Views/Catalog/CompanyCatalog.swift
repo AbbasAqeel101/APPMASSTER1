@@ -15,6 +15,7 @@ import SwiftUI
 import CoreData
 import AltSourceKit
 import NimbleViews
+import Nuke
 import NukeUI
 
 // MARK: - Entry
@@ -27,6 +28,39 @@ struct CatalogEntry: Identifiable {
 
 	var category: String {
 		(app.category ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+}
+
+// MARK: - Snapshot
+/// Everything the tabs derive from the catalog, computed once and kept until the feed changes.
+final class CatalogSnapshot {
+	let key: String
+	let all: [CatalogEntry]
+	lazy var apps = CompanyCatalog.entries(of: .apps, from: all)
+	lazy var games = CompanyCatalog.entries(of: .games, from: all)
+	lazy var appCategories = CompanyCatalog.categories(of: .apps, all: all, tab: apps)
+	lazy var gameCategories = CompanyCatalog.categories(of: .games, all: all, tab: games)
+	lazy var recentApps = Self._recent(apps)
+	lazy var recentGames = Self._recent(games)
+
+	init(key: String, all: [CatalogEntry]) {
+		self.key = key
+		self.all = all
+	}
+
+	func entries(of kind: CompanyCatalog.Kind) -> [CatalogEntry] { kind == .games ? games : apps }
+	func categories(of kind: CompanyCatalog.Kind) -> [String] { kind == .games ? gameCategories : appCategories }
+	func recent(of kind: CompanyCatalog.Kind) -> [CatalogEntry] { kind == .games ? recentGames : recentApps }
+
+	/// EVERY app of the tab: the really updated ones first (latest update on top),
+	/// then all the others in the catalog's own order.
+	private static func _recent(_ entries: [CatalogEntry]) -> [CatalogEntry] {
+		let dated = entries.enumerated()
+			.compactMap { item in item.element.app.realUpdateDate.map { (entry: item.element, date: $0, index: item.offset) } }
+			.sorted { $0.date != $1.date ? $0.date > $1.date : $0.index < $1.index }
+		let updated = Set(dated.map { $0.index })
+		let others = entries.enumerated().filter { !updated.contains($0.offset) }.map { $0.element }
+		return dated.map { $0.entry } + others
 	}
 }
 
@@ -46,7 +80,22 @@ enum CompanyCatalog {
 		return false
 	}
 
+	private static var _snapshot: CatalogSnapshot?
+
+	/// The catalog is thousands of apps: it is built once per feed change, never on every redraw.
+	static func snapshot(sources: [AltSource], viewModel: SourcesViewModel) -> CatalogSnapshot {
+		let key = "\(viewModel.revision)|" + sources.map { $0.identifier ?? "" }.joined(separator: ",")
+		if let cached = _snapshot, cached.key == key { return cached }
+		let built = CatalogSnapshot(key: key, all: _build(sources: sources, viewModel: viewModel))
+		_snapshot = built
+		return built
+	}
+
 	static func entries(sources: [AltSource], viewModel: SourcesViewModel) -> [CatalogEntry] {
+		snapshot(sources: sources, viewModel: viewModel).all
+	}
+
+	private static func _build(sources: [AltSource], viewModel: SourcesViewModel) -> [CatalogEntry] {
 		var company: [AltSource] = []
 		for source in sources {
 			if source.identifier == AppMasterConfig.companySourceIdentifier {
@@ -109,27 +158,39 @@ enum CompanyCatalog {
 	}
 }
 
-// MARK: - New update
+// MARK: - New update / new app
 extension ASRepository.App {
-	/// Updated within the last 7 days.
-	var isNewUpdate: Bool {
-		guard let date = updateDate else { return false }
-		let days = Calendar.current.dateComponents([.day], from: date, to: Date()).day ?? 0
-		return days < 7
+	/// The company feed sends both dates; other sources only have the old one.
+	var realUpdateDate: Date? {
+		if let date = updatedAt?.date { return date }
+		return addedAt == nil ? updateDate : nil
 	}
+
+	private static func _isThisWeek(_ date: Date?) -> Bool {
+		guard let date else { return false }
+		return (Calendar.current.dateComponents([.day], from: date, to: Date()).day ?? 0) < 7
+	}
+
+	/// Updated within the last 7 days.
+	var isNewUpdate: Bool { Self._isThisWeek(realUpdateDate) }
+
+	/// Added within the last 7 days and not updated since.
+	var isNewApp: Bool { !isNewUpdate && Self._isThisWeek(addedAt?.date) }
 }
 
-/// Green "New update" pill, shown beside the name for a week after an update.
+/// Green "New update" / blue "New app" pill, shown beside the name for a week.
 struct NewUpdateBadge: View {
+	var isNewApp = false
+
 	var body: some View {
-		Text(.localized("New Update"))
+		Text(.localized(isNewApp ? "New App" : "New Update"))
 			.font(AppFont.caption2.weight(.bold))
-			.foregroundStyle(Color.green)
+			.foregroundStyle(isNewApp ? Color.blue : Color.green)
 			.lineLimit(1)
 			.fixedSize()
 			.padding(.horizontal, 7)
 			.padding(.vertical, 2)
-			.background(Color.green.opacity(0.18))
+			.background((isNewApp ? Color.blue : Color.green).opacity(0.18))
 			.clipShape(Capsule())
 	}
 }
@@ -137,15 +198,25 @@ struct NewUpdateBadge: View {
 // MARK: - Row
 struct CatalogRowView: View {
 	let entry: CatalogEntry
+	/// inside a List: hides the ">" the system adds to a link
+	var inList = false
 
 	var body: some View {
-		NavigationLink {
-			SourceAppsDetailView(
-				sourceURL: entry.sourceURL,
-				source: entry.repository,
-				app: entry.app
-			)
-		} label: {
+		if inList {
+			ZStack {
+				NavigationLink { _detail } label: { EmptyView() }.opacity(0)
+				_label
+			}
+		} else {
+			NavigationLink { _detail } label: { _label }
+		}
+	}
+
+	private var _detail: some View {
+		SourceAppsDetailView(sourceURL: entry.sourceURL, source: entry.repository, app: entry.app)
+	}
+
+	private var _label: some View {
 			HStack(spacing: 12) {
 				_icon
 				VStack(alignment: .leading, spacing: 3) {
@@ -155,6 +226,7 @@ struct CatalogRowView: View {
 						.lineLimit(1)
 					HStack(spacing: 6) {
 						if entry.app.isNewUpdate { NewUpdateBadge() }
+						if entry.app.isNewApp { NewUpdateBadge(isNewApp: true) }
 						Text(_subtitle)
 							.font(AppFont.subheadline)
 							.foregroundStyle(Color(uiColor: .secondaryLabel))
@@ -170,13 +242,12 @@ struct CatalogRowView: View {
 					large: true
 				)
 			}
-		}
 	}
 
 	@ViewBuilder
 	private var _icon: some View {
 		if let url = entry.app.iconURL {
-			LazyImage(url: url) { state in
+			LazyImage(request: ImageRequest(url: url, processors: [.resize(width: 58)])) { state in
 				if let image = state.image {
 					image.appIconStyle(size: 58)
 				} else {

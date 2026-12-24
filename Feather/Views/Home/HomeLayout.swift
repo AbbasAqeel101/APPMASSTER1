@@ -958,6 +958,7 @@ struct HomeListsSection: View {
 									.lineLimit(1)
 								HStack(spacing: 6) {
 									if app.isNewUpdate { NewUpdateBadge() }
+									if app.isNewApp { NewUpdateBadge(isNewApp: true) }
 									if let line = app.currentDescription, !line.isEmpty {
 										Text(line)
 											.font(AppFont.footnote)
