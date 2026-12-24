@@ -81,7 +81,7 @@ struct EditProfileView: View {
 							.lineLimit(1)
 							.minimumScaleFactor(0.7)
 							.textSelection(.enabled)
-						Text(.localized("Referral Code: %@", arguments: _code))
+						Text(verbatim: .localized("Referral Code: %@", arguments: _code))
 							.font(.system(size: 14))
 							.foregroundStyle(.secondary)
 					}
