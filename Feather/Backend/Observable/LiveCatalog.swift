@@ -20,15 +20,21 @@ final class LiveCatalog: @unchecked Sendable {
 	private var _stamp: String?
 	private var _task: Task<Void, Never>?
 	private var _busy = false
+	private var _lastForced = Date.distantPast
+	private var _ticks = 0
 
 	private init() {}
 
 	/// Call once when the store starts (and again whenever it comes back to the foreground).
 	func start() {
 		_task?.cancel()
+		if Date().timeIntervalSince(_lastForced) > 60 { _stamp = nil }
 		_task = Task { [weak self] in
+			// the app is not "active" yet at the very moment it returns
+			try? await Task.sleep(nanoseconds: 600_000_000)
 			while !Task.isCancelled {
 				await self?.poll()
+				await self?._refreshPages()
 				try? await Task.sleep(nanoseconds: 30_000_000_000)
 			}
 		}
@@ -55,6 +61,18 @@ final class LiveCatalog: @unchecked Sendable {
 		return json["stamp"] as? String
 	}
 
+	/// notifications every 30 s, the Home sections and banners every minute
+	@MainActor
+	private func _refreshPages() async {
+		guard UIApplication.shared.applicationState == .active else { return }
+		_ticks += 1
+		await AppNotificationCenter.shared.refresh()
+		if _ticks % 2 == 1 {
+			await HomeLayoutStore.shared.refresh()
+			await TabBannersStore.shared.refresh()
+		}
+	}
+
 	private func poll(force: Bool = false) async {
 		let isActive = await MainActor.run { UIApplication.shared.applicationState == .active }
 		guard !_busy, isActive else { return }
@@ -67,8 +85,10 @@ final class LiveCatalog: @unchecked Sendable {
 
 		let previous = _stamp
 		_stamp = stamp
-		// the first answer only records what the catalog already shows
-		guard force || (previous != nil && previous != stamp) else { return }
+		// opening / returning to the store always takes a fresh copy (the cached one can be hours old)
+		let stale = previous == nil || Date().timeIntervalSince(_lastForced) > 600
+		guard force || stale || previous != stamp else { return }
+		_lastForced = Date()
 
 		await MainActor.run {
 			Task { await SourcesViewModel.shared.silentRefresh(Storage.shared.getSources()) }

@@ -157,6 +157,44 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 	return button;
 }
 
+/// iOS does not say which button was pressed on its install prompt, so the app never leaves by
+/// itself: a second small question decides. "Close" keeps the app exactly as it is.
+static void AMUAskAfterPrompt(void) {
+	NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+	__block id resign = nil;
+	__block id active = nil;
+	resign = [center addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
+		[center removeObserver:resign];
+		active = [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
+			[center removeObserver:active];
+			UIWindowScene *scene = nil;
+			for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
+				if ([candidate isKindOfClass:[UIWindowScene class]]) { scene = (UIWindowScene *)candidate; break; }
+			}
+			__block UIWindow *window = scene ? [[UIWindow alloc] initWithWindowScene:scene] : [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+			window.windowLevel = UIWindowLevelAlert + 2000;
+			window.rootViewController = [[UIViewController alloc] init];
+			[window makeKeyAndVisible];
+
+			UIAlertController *alert = [UIAlertController
+				alertControllerWithTitle:AMUT(@"إكمال التحديث", @"Finish the update")
+				message:AMUT(@"إذا ضغطت «تثبيت» اختر «إكمال التحديث» حتى يبدأ التثبيت.", @"If you tapped Install, choose Finish to start installing.")
+				preferredStyle:UIAlertControllerStyleAlert];
+			[alert addAction:[UIAlertAction actionWithTitle:AMUT(@"إغلاق", @"Close") style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+				window.hidden = YES;
+				window = nil;
+			}]];
+			[alert addAction:[UIAlertAction actionWithTitle:AMUT(@"إكمال التحديث", @"Finish") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+				window.hidden = YES;
+				window = nil;
+				UIControl *control = [[UIControl alloc] init];
+				[control sendAction:NSSelectorFromString(@"suspend") to:[UIApplication sharedApplication] forEvent:nil];
+			}]];
+			[window.rootViewController presentViewController:alert animated:YES completion:nil];
+		}];
+	}];
+}
+
 @interface AMUViewController : UIViewController
 @property (nonatomic, copy) NSString *appName;
 @property (nonatomic, copy) NSString *latestVersion;
@@ -168,6 +206,8 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 @property (nonatomic, assign) BOOL force;
 @property (nonatomic, assign) BOOL allowIgnore;
 @property (nonatomic, copy) void (^onLater)(void);
+@property (nonatomic, copy) void (^onHide)(void);
+@property (nonatomic, copy) void (^onFailed)(void);
 @property (nonatomic, copy) void (^onIgnore)(void);
 @property (nonatomic, copy) void (^onUpdateStarted)(void);
 @end
@@ -388,9 +428,17 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 }
 
 - (void)updateFromServer {
-	_statusLabel.text = AMUT(@"جارٍ تجهيز التحديث…", @"Preparing the update…");
-	_hintLabel.text = AMUT(@"ستظهر نافذة التثبيت، اضغط «تثبيت» وسيتحدّث التطبيق في مكانه.",
-	                       @"The install prompt will appear. Tap Install and the app updates in place.");
+	// one line only, then the window closes and the app stays usable while the update is prepared
+	for (UIView *view in _installingBox.arrangedSubviews) view.hidden = (view != _hintLabel);
+	_hintLabel.text = AMUT(@"ستظهر نافذة التثبيت في الأعلى، اضغط على «تثبيت»",
+	                       @"The install window will appear at the top, tap \"Install\"");
+	_hintLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+	_hintLabel.textColor = [UIColor whiteColor];
+	if (!self.force) {
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+			if (self->_installing && self.onHide) self.onHide();
+		});
+	}
 
 	NSDictionary *info = [NSBundle mainBundle].infoDictionary;
 	NSString *display = AMUString(info[@"CFBundleDisplayName"]);
@@ -409,22 +457,23 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 	[request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
 	request.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
 
-	__weak AMUViewController *weakSelf = self;
-	[[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+	// kept alive on purpose: the window may already be closed when the answer arrives
+	AMUViewController *strongSelf = self;
+	NSURLSession *session = [NSURLSession sharedSession];
+	request.timeoutInterval = 180;
+	[[session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
 		id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
 		NSString *link = [json isKindOfClass:[NSDictionary class]] ? AMUString(((NSDictionary *)json)[@"install_url"]) : @"";
 		dispatch_async(dispatch_get_main_queue(), ^{
-			AMUViewController *strongSelf = weakSelf;
-			if (!strongSelf) return;
 			if (![link hasPrefix:@"itms-services://"]) {
 				[strongSelf serverFailed];
 				return;
 			}
+			AMUAskAfterPrompt();
 			[[UIApplication sharedApplication] openURL:[NSURL URLWithString:link] options:@{} completionHandler:^(BOOL success) {
-				if (!success) { [weakSelf serverFailed]; return; }
-				// give the person a way back if the prompt was cancelled
+				if (!success) { [strongSelf serverFailed]; return; }
 				dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-					[weakSelf setInstalling:NO];
+					[strongSelf setInstalling:NO];
 				});
 			}];
 		});
@@ -434,7 +483,10 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 /// the server could not do it: the button now goes through the store, as before
 - (void)serverFailed {
 	_storeOnly = YES;
+	for (UIView *view in _installingBox.arrangedSubviews) view.hidden = NO;
 	[self setInstalling:NO];
+	// the window was closed: bring it back with the "update in the store" button
+	if (self.onFailed) self.onFailed();
 	[_updateButton setTitle:AMUT(@"التحديث من المتجر", @"Update in the Store") forState:UIControlStateNormal];
 }
 
@@ -663,7 +715,7 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 
 	NSDictionary *cfg = [self parseSettings:settingsJSON];
 	if (!AMUBool(cfg[@"enabled"], YES)) return;
-	BOOL force = AMUBool(cfg[@"force"], NO);
+	BOOL force = NO; // app updates are always optional
 	BOOL allowIgnore = AMUBool(cfg[@"allow_ignore"], YES);
 	double snoozeHours = MAX(AMUNumber(cfg[@"snooze_hours"], 12), 0.1);
 
@@ -707,6 +759,17 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
 			[weakSelf dismiss];
 		});
+	};
+
+	__weak AMUViewController *weakController = controller;
+	controller.onHide = ^{
+		[[weakSelf defaults] setDouble:[[NSDate date] timeIntervalSince1970] + 600.0 forKey:snoozeKey];
+		[weakSelf dismiss];
+	};
+	controller.onFailed = ^{
+		AMUViewController *again = weakController;
+		AMUController *owner = weakSelf;
+		if (again && owner && !owner->_window) [owner present:again];
 	};
 
 	[self present:controller];

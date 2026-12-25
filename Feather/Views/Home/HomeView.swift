@@ -242,7 +242,8 @@ struct HomeView: View {
 			// button are drawn by the overlay below and never move while the page scrolls
 			.toolbar(.hidden, for: .navigationBar)
 			.modifier(NoTopScrollEdgeEffect())
-			.sheet(isPresented: $_isProfilePresenting) {
+			// pushed, not a sheet: the tab bar stays visible in Profile and Settings
+			.navigationDestination(isPresented: $_isProfilePresenting) {
 				ProfileView()
 			}
 		}
@@ -265,6 +266,8 @@ struct HomeView: View {
 			.frame(maxWidth: .infinity)
 			.padding(.horizontal, 16)
 			.padding(.top, 4)
+			.opacity(_isProfilePresenting ? 0 : 1)
+			.allowsHitTesting(!_isProfilePresenting)
 		}
 		.task(id: Array(_sources)) {
 			await viewModel.fetchSources(_sources)

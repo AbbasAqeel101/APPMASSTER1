@@ -12,6 +12,7 @@ import SwiftUI
 import UIKit
 import CFNetwork
 import NimbleViews
+import NimbleExtensions
 
 @MainActor
 final class VPNGuard {
@@ -196,5 +197,29 @@ struct VPNStopOctagon: InsettableShape {
 		}
 		path.closeSubpath()
 		return path
+	}
+}
+
+// MARK: - Traffic capture
+/// A normal VPN is allowed. Capture tools (they set a system proxy to read the requests) are not:
+/// downloads and catalog requests stop while one is running.
+enum TrafficGuard {
+	static var isCapturing: Bool {
+		guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else { return false }
+		func hasProxy(_ dictionary: [String: Any]) -> Bool {
+			["HTTPEnable", "HTTPSEnable", "SOCKSEnable", "ProxyAutoConfigEnable"]
+				.contains { (dictionary[$0] as? NSNumber)?.boolValue == true }
+		}
+		if hasProxy(settings) { return true }
+		let scoped = settings["__SCOPED__"] as? [String: Any] ?? [:]
+		return scoped.values.contains { ($0 as? [String: Any]).map(hasProxy) ?? false }
+	}
+
+	/// True (and the person is told) when a download must not start.
+	@MainActor
+	static func blocksDownload() -> Bool {
+		guard isCapturing else { return false }
+		UIAlertController.showAlertWithOk(title: "حدث خطأ ما", message: "")
+		return true
 	}
 }

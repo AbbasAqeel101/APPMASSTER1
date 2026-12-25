@@ -405,7 +405,7 @@ final class AppUpdateAlert: ObservableObject {
 	private func _compute(_ local: [String: LocalApp]) async -> PendingAppUpdate? {
 		let cfg = await Self._settings()
 		if let enabled = cfg["enabled"] as? Bool, !enabled { return nil }
-		let force = (cfg["force"] as? Bool) ?? false
+		let force = false // app updates are always optional
 		let allowIgnore = (cfg["allow_ignore"] as? Bool) ?? true
 		let snooze = Self._number(cfg["snooze_hours"]) ?? 12
 
@@ -732,7 +732,8 @@ enum AppUpdateRequest {
 				)
 				if autoInstall && OneTapInstaller.shared.earlyAllowed(identifier: bundle, name: name, verified: nil) {
 					// after the iOS prompt is accepted the store brings the person back to this app
-					OneTapInstaller.shared.setReturnBundle(bundle)
+					// the store does NOT jump back into the app: iOS only replaces an app that is not in front
+					OneTapInstaller.shared.setReturnBundle(nil)
 					OneTapInstaller.shared.presentEarlyPrompt(
 						name: name,
 						identifier: bundle,

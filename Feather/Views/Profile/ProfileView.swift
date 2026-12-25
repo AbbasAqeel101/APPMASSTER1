@@ -81,8 +81,6 @@ struct ProfileToolbarIcon: View {
 
 // MARK: - View
 struct ProfileView: View {
-	@Environment(\.dismiss) private var dismiss
-
 	@AppStorage("AppMaster.profileName") private var _profileName: String = ""
 
 	@ObservedObject private var _gate = StoreGate.shared
@@ -98,19 +96,14 @@ struct ProfileView: View {
 
 	// MARK: Body
 	var body: some View {
-		NBNavigationView(.localized("Profile")) {
-			Form {
+		Form {
 				_header()
 				_general()
 				_features()
 				_preferences()
 			}
-			.toolbar {
-				ToolbarItem(placement: .topBarTrailing) {
-					Button(.localized("Done")) { dismiss() }
-				}
-			}
-		}
+		.navigationTitle(.localized("Profile"))
+		.navigationBarTitleDisplayMode(.inline)
 		.task {
 			await _fetchSubscriptionStatus()
 		}

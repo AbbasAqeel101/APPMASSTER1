@@ -46,7 +46,7 @@ struct EditProfileView: View {
 	// MARK: Body
 	var body: some View {
 		ScrollView {
-			VStack(alignment: .leading, spacing: 8) {
+			VStack(alignment: .leading, spacing: 12) {
 				_card {
 					ProfileAvatarView(size: 44)
 					VStack(alignment: .leading, spacing: 2) {
@@ -103,6 +103,7 @@ struct EditProfileView: View {
 				.disabled(gate.referralCode.isEmpty)
 			}
 			.padding(16)
+			.padding(.top, 36)
 		}
 		.background(AppTheme.background.ignoresSafeArea())
 		.navigationTitle(.localized("Profile"))
@@ -163,7 +164,7 @@ extension EditProfileView {
 			.font(AppFont.subheadline)
 			.foregroundStyle(.secondary)
 			.padding(.horizontal, 12)
-			.padding(.top, 8)
+			.padding(.top, 20)
 	}
 
 	private func _card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -172,7 +173,7 @@ extension EditProfileView {
 			Spacer(minLength: 0)
 		}
 		.padding(.horizontal, 14)
-		.padding(.vertical, 12)
+		.padding(.vertical, 16)
 		.overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
 	}
 
@@ -199,8 +200,13 @@ extension EditProfileView {
 				_photoSection()
 				Section(.localized("Name")) {
 					TextField(.localized("Name"), text: $_profileName)
+						.padding(.horizontal, 14)
+						.frame(minHeight: 48)
+						.background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black))
+						.overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
 				}
-				.appRowBackground()
+				.listRowBackground(Color.clear)
+				.listRowInsets(EdgeInsets())
 			}
 			.navigationTitle(.localized("Edit Profile"))
 			.toolbar {

@@ -148,6 +148,10 @@ class DownloadManager: NSObject, ObservableObject {
 		autoInstall: Bool = false,
 		displayName: String? = nil
 	) -> Download {
+		if TrafficGuard.isCapturing {
+			Task { @MainActor in _ = TrafficGuard.blocksDownload() }
+			return Download(id: id, url: url, sourceProvenance: sourceProvenance)
+		}
 		let requestHasSourceProvenance = sourceProvenance != nil
 		if let existingDownload = downloads.first(where: {
 			$0.url == url && ($0.sourceProvenance != nil) == requestHasSourceProvenance

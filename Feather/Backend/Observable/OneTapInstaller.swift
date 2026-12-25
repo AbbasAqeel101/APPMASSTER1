@@ -81,6 +81,10 @@ final class OneTapInstaller: ObservableObject {
 	/// before and the app is just saved in the Library.
 	@discardableResult
 	func begin(name: String, customize: Bool = false) -> Bool {
+		if TrafficGuard.isCapturing {
+			Task { @MainActor in _ = TrafficGuard.blocksDownload() }
+			return false
+		}
 		_cancelRequested = false
 		_customizeMode = customize
 		if customize {

@@ -143,7 +143,7 @@ final class SourcesViewModel: ObservableObject {
 	/// on a black screen); the raw answer is kept on disk when it is a valid repository.
 	private static func _download(_ url: URL, cacheKey: URL, attempts: Int = 3) async -> ASRepository? {
 		for attempt in 0..<attempts {
-			if Task.isCancelled { return nil }
+			if Task.isCancelled || TrafficGuard.isCapturing { return nil }
 			// AppMaster v62: the store feed comes from Cloudflare first; any failure falls back to Supabase
 			let mirror = attempt == 0 ? Self._mirror(url) : nil
 			var request = URLRequest(url: mirror ?? url)
