@@ -4,6 +4,7 @@
     "No certificate is linked to your subscription.":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"لا توجد شهادة مرتبطة باشتراكك."}}}},
     "Could not download the certificate.":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"تعذّر تنزيل الشهادة."}}}},
     "Referral Code: %@":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"رمز الإحالة: %@"}}}},
+    "Points: %@":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"النقاط : %@"}}}},
     "Download Certificate":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"تنزيل الشهادة"}}}},
     "VIP Member":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"عضو VIP"}}}},
     "My Device":{"localizations":{"ar":{"stringUnit":{"state":"translated","value":"جهازي"}}}},

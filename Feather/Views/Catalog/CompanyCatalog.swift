@@ -52,14 +52,18 @@ final class CatalogSnapshot {
 	func categories(of kind: CompanyCatalog.Kind) -> [String] { kind == .games ? gameCategories : appCategories }
 	func recent(of kind: CompanyCatalog.Kind) -> [CatalogEntry] { kind == .games ? recentGames : recentApps }
 
-	/// EVERY app of the tab: the really updated ones first (latest update on top),
-	/// then all the others in the catalog's own order.
+	/// EVERY app of the tab, newest first: the date of an app is its latest update or the day
+	/// it was added, whichever is newer. Apps without dates keep the catalog's own order.
 	private static func _recent(_ entries: [CatalogEntry]) -> [CatalogEntry] {
 		let dated = entries.enumerated()
-			.compactMap { item in item.element.app.realUpdateDate.map { (entry: item.element, date: $0, index: item.offset) } }
+			.compactMap { item -> (entry: CatalogEntry, date: Date, index: Int)? in
+				let app = item.element.app
+				guard let date = [app.realUpdateDate, app.addedAt?.date].compactMap({ $0 }).max() else { return nil }
+				return (item.element, date, item.offset)
+			}
 			.sorted { $0.date != $1.date ? $0.date > $1.date : $0.index < $1.index }
-		let updated = Set(dated.map { $0.index })
-		let others = entries.enumerated().filter { !updated.contains($0.offset) }.map { $0.element }
+		let used = Set(dated.map { $0.index })
+		let others = entries.enumerated().filter { !used.contains($0.offset) }.map { $0.element }
 		return dated.map { $0.entry } + others
 	}
 }
@@ -166,19 +170,24 @@ extension ASRepository.App {
 		return addedAt == nil ? updateDate : nil
 	}
 
-	private static func _isThisWeek(_ date: Date?) -> Bool {
+	/// How long the "New update" / "New app" badges stay.
+	private static func _isFresh(_ date: Date?) -> Bool {
 		guard let date else { return false }
-		return (Calendar.current.dateComponents([.day], from: date, to: Date()).day ?? 0) < 7
+		return Date().timeIntervalSince(date) < 3 * 24 * 3600
 	}
 
-	/// Updated within the last 7 days.
-	var isNewUpdate: Bool { Self._isThisWeek(realUpdateDate) }
+	/// Updated within the last 3 days (the date written when an app is first added is not an update).
+	var isNewUpdate: Bool {
+		guard let updated = realUpdateDate, Self._isFresh(updated) else { return false }
+		if let added = addedAt?.date, updated.timeIntervalSince(added) < 60 { return false }
+		return true
+	}
 
-	/// Added within the last 7 days and not updated since.
-	var isNewApp: Bool { !isNewUpdate && Self._isThisWeek(addedAt?.date) }
+	/// Added within the last 3 days and not updated since.
+	var isNewApp: Bool { !isNewUpdate && Self._isFresh(addedAt?.date) }
 }
 
-/// Green "New update" / blue "New app" pill, shown beside the name for a week.
+/// Green "New update" / blue "New app" pill, shown beside the name for 3 days.
 struct NewUpdateBadge: View {
 	var isNewApp = false
 
@@ -261,7 +270,8 @@ struct CatalogRowView: View {
 
 	/// A short line of the app's own description, with the version beside it.
 	private var _subtitle: String {
-		let raw = entry.app.localizedDescription ?? entry.app.description ?? entry.app.currentDescription ?? ""
+		// only the start of the text fits on one line
+		let raw = String((entry.app.localizedDescription ?? entry.app.description ?? entry.app.currentDescription ?? "").prefix(160))
 		let description = raw
 			.components(separatedBy: .newlines)
 			.joined(separator: " ")

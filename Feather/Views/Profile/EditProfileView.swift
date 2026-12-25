@@ -46,43 +46,45 @@ struct EditProfileView: View {
 	// MARK: Body
 	var body: some View {
 		ScrollView {
-			VStack(alignment: .leading, spacing: 12) {
+			VStack(alignment: .leading, spacing: 8) {
 				_card {
-					ProfileAvatarView(size: 60)
-					VStack(alignment: .leading, spacing: 4) {
-						Text(_name).font(AppFont.title3.bold())
-						Text(verbatim: _code).foregroundStyle(.secondary)
+					ProfileAvatarView(size: 44)
+					VStack(alignment: .leading, spacing: 2) {
+						Text(_name).font(AppFont.headline)
+						Text(verbatim: .localized("Points: %@", arguments: "\(gate.points)"))
+							.font(AppFont.subheadline)
+							.foregroundStyle(.secondary)
 					}
 				}
 
 				_title(.localized("Current Plan"))
 				_card {
 					Image(systemName: "crown.fill")
-						.font(.system(size: 24))
+						.font(.system(size: 18))
 						.foregroundStyle(.white)
-						.frame(width: 60, height: 60)
+						.frame(width: 44, height: 44)
 						.background(Circle().fill(LinearGradient(colors: [Color(red: 0.95, green: 0.80, blue: 0.42), Color(red: 0.66, green: 0.48, blue: 0.14)], startPoint: .top, endPoint: .bottom)))
-					VStack(alignment: .leading, spacing: 4) {
-						Text(.localized("VIP Member")).font(AppFont.title3.bold())
-						Text(gate.planName.isEmpty ? "VIP" : gate.planName).foregroundStyle(.secondary)
+					VStack(alignment: .leading, spacing: 2) {
+						Text(.localized("VIP Member")).font(AppFont.headline)
+						Text(gate.planName.isEmpty ? "VIP" : gate.planName).font(AppFont.subheadline).foregroundStyle(.secondary)
 					}
 				}
 
 				_title(.localized("My Device"))
 				_card {
 					Image(systemName: "iphone")
-						.font(.system(size: 66, weight: .ultraLight))
-						.frame(width: 60)
-					VStack(alignment: .leading, spacing: 5) {
-						Text(verbatim: _device).font(AppFont.title3.bold())
+						.font(.system(size: 40, weight: .ultraLight))
+						.frame(width: 44)
+					VStack(alignment: .leading, spacing: 3) {
+						Text(verbatim: _device).font(AppFont.headline)
 						Text(verbatim: "UDID: \(gate.udid.isEmpty ? "—" : gate.udid)")
-							.font(.system(size: 13))
+							.font(.system(size: 12))
 							.foregroundStyle(.secondary)
 							.lineLimit(1)
 							.minimumScaleFactor(0.7)
 							.textSelection(.enabled)
 						Text(verbatim: .localized("Referral Code: %@", arguments: _code))
-							.font(.system(size: 14))
+							.font(.system(size: 12))
 							.foregroundStyle(.secondary)
 					}
 				}
@@ -118,7 +120,8 @@ struct EditProfileView: View {
 		}
 		.task {
 			// the device name / UDID come with the subscription check
-			if gate.udid.isEmpty { await gate.check(silent: true) }
+			// also refreshes the points
+			await gate.check(silent: true)
 		}
 	}
 
@@ -160,16 +163,17 @@ extension EditProfileView {
 			.font(AppFont.subheadline)
 			.foregroundStyle(.secondary)
 			.padding(.horizontal, 12)
-			.padding(.top, 14)
+			.padding(.top, 8)
 	}
 
 	private func _card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-		HStack(spacing: 16) {
+		HStack(spacing: 12) {
 			content()
 			Spacer(minLength: 0)
 		}
-		.padding(18)
-		.overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+		.padding(.horizontal, 14)
+		.padding(.vertical, 12)
+		.overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
 	}
 
 	private func _button(_ title: String, symbol: String, busy: Bool = false, action: @escaping () -> Void) -> some View {
@@ -180,11 +184,11 @@ extension EditProfileView {
 				} else {
 					Image(systemName: symbol)
 				}
-				Text(title).font(AppFont.headline)
+				Text(title).font(AppFont.subheadline.weight(.semibold))
 			}
 			.foregroundStyle(Color(uiColor: .systemBackground))
-			.frame(maxWidth: .infinity, minHeight: 54)
-			.background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.primary))
+			.frame(maxWidth: .infinity, minHeight: 46)
+			.background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary))
 		}
 		.buttonStyle(.plain)
 	}

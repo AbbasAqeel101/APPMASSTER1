@@ -438,6 +438,89 @@ private struct GIFView: View {
 	}
 }
 
+// MARK: - Whole videos
+/// Width / height of every banner video (remembered, so the cards don't jump next time).
+@MainActor
+final class VideoShapes: ObservableObject {
+	static let shared = VideoShapes()
+	private static let _key = "AppMaster.videoShapes"
+
+	@Published private(set) var ratios: [String: Double]
+	private var _loading = Set<String>()
+
+	private init() {
+		ratios = UserDefaults.standard.dictionary(forKey: Self._key) as? [String: Double] ?? [:]
+	}
+
+	/// The ratio of a wide video; nil for portrait ones (they fill the card) and while unknown.
+	func wideRatio(_ url: URL) -> CGFloat? {
+		guard let ratio = ratios[url.absoluteString], ratio > 0.8 else { return nil }
+		return CGFloat(ratio)
+	}
+
+	func load(_ url: URL) async {
+		let key = url.absoluteString
+		guard ratios[key] == nil, _loading.insert(key).inserted else { return }
+		defer { _loading.remove(key) }
+		let asset = BannerWarmup.videoAsset(for: url)
+		guard
+			let track = try? await asset.loadTracks(withMediaType: .video).first,
+			let size = try? await track.load(.naturalSize),
+			let transform = try? await track.load(.preferredTransform)
+		else { return }
+		let real = size.applying(transform)
+		guard real.height != 0 else { return }
+		ratios[key] = Double(abs(real.width) / abs(real.height))
+		UserDefaults.standard.set(ratios, forKey: Self._key)
+	}
+}
+
+/// A wide video is shown complete at the top of the card (nothing cut off), the rest of the
+/// card is a soft copy of its first picture. A portrait video fills the card as before.
+private struct BannerVideo: View {
+	let url: URL
+	let isPlaying: Bool
+
+	@ObservedObject private var _shapes = VideoShapes.shared
+	@State private var _poster: UIImage?
+
+	var body: some View {
+		GeometryReader { proxy in
+			if let ratio = _shapes.wideRatio(url) {
+				ZStack(alignment: .top) {
+					Color.black
+					if let poster = _poster {
+						Image(uiImage: poster)
+							.resizable()
+							.scaledToFill()
+							.frame(width: proxy.size.width, height: proxy.size.height)
+							.blur(radius: 30)
+							.opacity(0.5)
+							.clipped()
+					}
+					LoopingVideoView(url: url, isPlaying: isPlaying)
+						.frame(width: proxy.size.width, height: min(proxy.size.height, proxy.size.width / ratio))
+				}
+			} else {
+				LoopingVideoView(url: url, isPlaying: isPlaying)
+			}
+		}
+		.task(id: url) {
+			await _shapes.load(url)
+			guard _poster == nil, _shapes.wideRatio(url) != nil else { return }
+			let asset = BannerWarmup.videoAsset(for: url)
+			let image = await Task.detached(priority: .utility) { () -> UIImage? in
+				let generator = AVAssetImageGenerator(asset: asset)
+				generator.appliesPreferredTrackTransform = true
+				generator.maximumSize = CGSize(width: 240, height: 240)
+				guard let frame = try? generator.copyCGImage(at: .zero, actualTime: nil) else { return nil }
+				return UIImage(cgImage: frame)
+			}.value
+			_poster = image
+		}
+	}
+}
+
 // MARK: - Slides
 struct HomeSlidesSection: View {
 	let block: HomeLayoutBlock
@@ -542,6 +625,12 @@ private struct HomeSlideCard: View {
 	/// The "Get" button; it lives on the line of the small app icon + name, so the title and the
 	/// description keep their full width.
 	var getButton: AnyView? = nil
+	@ObservedObject private var _shapes = VideoShapes.shared
+
+	private var _isWideVideo: Bool {
+		guard slide.media_type == "video", let url = _mediaURL else { return false }
+		return _shapes.wideRatio(url) != nil
+	}
 
 	private var _mediaURL: URL? {
 		guard let raw = slide.media_url else { return nil }
@@ -563,7 +652,7 @@ private struct HomeSlideCard: View {
 				if let url = _mediaURL {
 					switch slide.media_type {
 					case "video":
-						LoopingVideoView(url: url, isPlaying: isActive)
+						BannerVideo(url: url, isPlaying: isActive)
 					case "gif":
 						GIFView(url: url)
 					default:
@@ -636,7 +725,7 @@ private struct HomeSlideCard: View {
 		.padding(.leading, 18)
 		.padding(.trailing, 18)
 		.padding(.bottom, 18)
-		.padding(.top, 110)
+		.padding(.top, _isWideVideo ? 24 : 110)
 		.background(alignment: .bottom) { _fog }
 	}
 }
@@ -1030,6 +1119,13 @@ private struct HomeBundleCard: View {
 	let sourceURL: URL?
 
 	@State private var _visible = false
+	@ObservedObject private var _shapes = VideoShapes.shared
+
+	/// whole video + room for the texts and the apps strip
+	private var _height: CGFloat {
+		guard card.media_type == "video", let url = _mediaURL, let ratio = _shapes.wideRatio(url) else { return 420 }
+		return max(420, _cardWidth / ratio + 200)
+	}
 
 	private let _cardWidth: CGFloat = UIScreen.main.bounds.width - 32
 	/// five icons fit in one row (like the App Store)
@@ -1044,7 +1140,7 @@ private struct HomeBundleCard: View {
 		Color.black
 			.overlay { _media }
 			.overlay(alignment: .bottom) { _bottom }
-			.frame(height: 420)
+			.frame(height: _height)
 			.clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
 			.overlay(alignment: .topTrailing) {
 				if card.media_type == "video", let url = _mediaURL {
@@ -1062,7 +1158,7 @@ private struct HomeBundleCard: View {
 				if let url = _mediaURL {
 					switch card.media_type {
 					case "video":
-						LoopingVideoView(url: url, isPlaying: _visible)
+						BannerVideo(url: url, isPlaying: _visible)
 					case "gif":
 						GIFView(url: url)
 					default:
@@ -1114,7 +1210,7 @@ private struct HomeBundleCard: View {
 		.multilineTextAlignment(.leading)
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.padding(.horizontal, 20)
-		.padding(.top, 70)
+		.padding(.top, _height > 420 ? 16 : 70)
 		.padding(.bottom, 12)
 		.allowsHitTesting(false)
 	}
@@ -1313,8 +1409,21 @@ struct TabBannersSection: View {
 	let sourceURL: URL?
 
 	@State private var _page = 0
+	@ObservedObject private var _shapes = VideoShapes.shared
 
 	private static let _cardHeight: CGFloat = 300
+
+	/// taller when a wide video has to be shown whole above the app row
+	private var _height: CGFloat {
+		let width = UIScreen.main.bounds.width - 32
+		var height = Self._cardHeight
+		for banner in banners where banner.media_type == "video" {
+			if let raw = banner.media_url, let url = URL(string: raw), let ratio = _shapes.wideRatio(url) {
+				height = max(height, width / ratio + 78)
+			}
+		}
+		return height
+	}
 	/// room for the small label + a one-line title (it was 84: too much empty space above the card)
 	private static let _textsHeight: CGFloat = 56
 
@@ -1333,13 +1442,14 @@ struct TabBannersSection: View {
 						repo: repo,
 						sourceURL: sourceURL,
 						isActive: position == _page,
-						reserveTexts: _hasTexts
+						reserveTexts: _hasTexts,
+						cardHeight: _height
 					)
 					.tag(position)
 				}
 			}
 			.tabViewStyle(.page(indexDisplayMode: .never))
-			.frame(height: Self._cardHeight + (_hasTexts ? Self._textsHeight + 8 : 0))
+			.frame(height: _height + (_hasTexts ? Self._textsHeight + 8 : 0))
 
 			if banners.count > 1 {
 				HStack(spacing: 6) {
@@ -1353,7 +1463,6 @@ struct TabBannersSection: View {
 		}
 	}
 
-	fileprivate static var cardHeight: CGFloat { _cardHeight }
 	fileprivate static var textsHeight: CGFloat { _textsHeight }
 }
 
@@ -1367,6 +1476,7 @@ private struct TabBannerCard: View {
 	let sourceURL: URL?
 	let isActive: Bool
 	let reserveTexts: Bool
+	let cardHeight: CGFloat
 
 	private var _mediaURL: URL? {
 		guard let raw = banner.media_url else { return nil }
@@ -1382,6 +1492,11 @@ private struct TabBannerCard: View {
 			_card
 		}
 		.padding(.horizontal)
+	}
+
+	private var _isWideVideo: Bool {
+		guard banner.media_type == "video", let url = _mediaURL else { return false }
+		return VideoShapes.shared.wideRatio(url) != nil
 	}
 
 	private var _texts: some View {
@@ -1411,7 +1526,7 @@ private struct TabBannerCard: View {
 					Group {
 						if let url = _mediaURL {
 							switch banner.media_type {
-							case "video": LoopingVideoView(url: url, isPlaying: isActive)
+							case "video": BannerVideo(url: url, isPlaying: isActive)
 							case "gif": GIFView(url: url)
 							default: BannerFillImage(url: url)
 							}
@@ -1423,10 +1538,10 @@ private struct TabBannerCard: View {
 			}
 			.overlay(alignment: .bottom) {
 				if resolved != nil {
-					BannerFog().frame(height: 130)
+					BannerFog().frame(height: _isWideVideo ? 90 : 130)
 				}
 			}
-			.frame(height: TabBannersSection.cardHeight)
+			.frame(height: cardHeight)
 	}
 
 	private var _card: some View {
@@ -1444,7 +1559,7 @@ private struct TabBannerCard: View {
 				_art
 			}
 		}
-		.frame(height: TabBannersSection.cardHeight)
+		.frame(height: cardHeight)
 		.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
 		.overlay(alignment: .topTrailing) {
 			if banner.media_type == "video", let url = _mediaURL {

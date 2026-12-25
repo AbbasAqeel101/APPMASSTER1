@@ -76,6 +76,15 @@ struct ExtendedTabbarView26: View {
 			.defaultVisibility(.hidden, for: .tabBar)
 			.hidden(horizontalSizeClass == .compact)
 		}
+		.task(id: viewModel.revision) {
+			// prepare Search in the background, a moment after the feed arrives
+			try? await Task.sleep(nanoseconds: 1_200_000_000)
+			if Task.isCancelled { return }
+			let catalog = CompanyCatalog.snapshot(sources: Array(_sources), viewModel: viewModel)
+			guard !catalog.all.isEmpty else { return }
+			CatalogSearchLanding(entries: catalog.all, catalog: catalog).prepare()
+			_ = await CatalogSearchCache.items(for: catalog)
+		}
 		.tabViewStyle(.sidebarAdaptable)
 		.tabViewCustomization($customization)
 		.sheet(isPresented: $_isAddingPresenting) {

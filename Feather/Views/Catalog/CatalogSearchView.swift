@@ -53,11 +53,8 @@ struct CatalogSearchView: View {
 			await viewModel.fetchSources(_sources)
 		}
 		.task(id: viewModel.revision) {
-			let entries = CompanyCatalog.entries(sources: Array(_sources), viewModel: viewModel)
-			let built = await Task.detached(priority: .userInitiated) {
-				CatalogSearchIndex.build(from: entries)
-			}.value
-			_items = built
+			let catalog = CompanyCatalog.snapshot(sources: Array(_sources), viewModel: viewModel)
+			_items = await CatalogSearchCache.items(for: catalog)
 		}
 		.task(id: _SearchKey(text: _searchText, count: _items.count)) {
 			if !_searchText.isEmpty {
@@ -112,5 +109,22 @@ extension CatalogSearchView {
 				}
 			}
 		}
+	}
+}
+
+// MARK: - Prepared index
+/// The index is built once per feed change and kept: it used to be rebuilt on every visit.
+@MainActor
+enum CatalogSearchCache {
+	private static var _key = ""
+	private static var _task: Task<[CatalogSearchItem], Never>?
+
+	static func items(for catalog: CatalogSnapshot) async -> [CatalogSearchItem] {
+		if catalog.key != _key || _task == nil {
+			_key = catalog.key
+			let entries = catalog.all
+			_task = Task.detached(priority: .utility) { CatalogSearchIndex.build(from: entries) }
+		}
+		return await _task?.value ?? []
 	}
 }

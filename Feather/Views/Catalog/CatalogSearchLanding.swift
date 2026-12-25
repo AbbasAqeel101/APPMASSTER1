@@ -45,7 +45,7 @@ struct CatalogSearchLanding: View {
 		let title: String
 		let symbol: String
 		let colors: [Color]
-		let entries: [CatalogEntry]
+		let entries: () -> [CatalogEntry]
 	}
 
 	private static let _palette: [[Color]] = [
@@ -77,7 +77,8 @@ struct CatalogSearchLanding: View {
 		let period = Int(Date().timeIntervalSince1970 / (3 * 24 * 3600))
 		var generator = _SeededGenerator(seed: UInt64(truncatingIfNeeded: period) &* 0x9E3779B97F4A7C15 &+ 0xA5A5)
 		// stable order first (feeds can arrive in a different order), then a seeded shuffle
-		let ordered = candidates.sorted { $0.id < $1.id }
+		// the id is a built string: make it once per app, not at every comparison
+		let ordered = candidates.map { (id: $0.id, entry: $0) }.sorted { $0.id < $1.id }.map(\.entry)
 		return Array(ordered.shuffled(using: &generator).prefix(5))
 	}
 
@@ -86,23 +87,25 @@ struct CatalogSearchLanding: View {
 		let apps = catalog.apps
 		let games = catalog.games
 		tiles.append(_Tile(id: "top-apps", title: .localized("Most Downloaded Apps"), symbol: "star.fill",
-			colors: Self._palette[0], entries: _byDownloads(apps)))
+			colors: Self._palette[0], entries: { _byDownloads(apps) }))
 		tiles.append(_Tile(id: "top-games", title: .localized("Most Downloaded Games"), symbol: "gamecontroller.fill",
-			colors: Self._palette[1], entries: _byDownloads(games)))
+			colors: Self._palette[1], entries: { _byDownloads(games) }))
 
 		// categories added on the dashboard (football, movies ...)
 		var index = 2
 		for kind in [CompanyCatalog.Kind.apps, CompanyCatalog.Kind.games] {
 			let tab = kind == .apps ? apps : games
 			for name in catalog.categories(of: kind) {
-				let list = tab.filter { $0.category == name }
 				tiles.append(_Tile(id: "cat-\(name)", title: name, symbol: "square.grid.2x2.fill",
-					colors: Self._palette[index % Self._palette.count], entries: _byDownloads(list)))
+					colors: Self._palette[index % Self._palette.count], entries: { _byDownloads(tab.filter { $0.category == name }) }))
 				index += 1
 			}
 		}
 		return tiles
 	}
+
+	/// Computes the landing page ahead of time, so opening Search has nothing left to do.
+	func prepare() { _ = _content }
 
 	var body: some View {
 		ScrollView {
@@ -144,7 +147,7 @@ struct CatalogSearchLanding: View {
 			LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
 				ForEach(_content.tiles) { tile in
 					NavigationLink {
-						CatalogEntriesListView(title: tile.title, entries: tile.entries)
+						CatalogEntriesListView(title: tile.title, load: tile.entries)
 					} label: {
 						_tileView(tile)
 					}
@@ -181,7 +184,10 @@ struct CatalogSearchLanding: View {
 // exactly like the other app lists of the store.
 struct CatalogEntriesListView: View {
 	let title: String
-	let entries: [CatalogEntry]
+	let load: () -> [CatalogEntry]
+	/// sorted only when the tile is really opened
+	@State private var entries: [CatalogEntry] = []
+	@State private var _loaded = false
 	@State private var _limit = 60
 
 	var body: some View {
@@ -202,9 +208,12 @@ struct CatalogEntriesListView: View {
 			.padding(.vertical, 6)
 		}
 		.navigationTitle(title)
+		.onAppear {
+			if !_loaded { entries = load(); _loaded = true }
+		}
 		.navigationBarTitleDisplayMode(.inline)
 		.overlay {
-			if entries.isEmpty {
+			if _loaded && entries.isEmpty {
 				Text(.localized("No apps in this category"))
 					.foregroundStyle(.secondary)
 			}
