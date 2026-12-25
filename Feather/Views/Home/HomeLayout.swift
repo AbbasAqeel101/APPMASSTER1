@@ -193,8 +193,8 @@ fileprivate final class LoopingPlayerView: UIView {
 		player.preventsDisplaySleepDuringVideoPlayback = false
 		_looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(asset: BannerWarmup.videoAsset(for: url)))
 		_playerLayer.player = player
-		// the whole picture, never cut
-		_playerLayer.videoGravity = .resizeAspect
+		// fills the card; a wide video already has a card of its own shape
+		_playerLayer.videoGravity = .resizeAspectFill
 		_player = player
 		_url = url
 
@@ -317,7 +317,7 @@ private struct LoopingVideoView: UIViewRepresentable {
 
 	func makeUIView(context: Context) -> UIView {
 		let view = LoopingPlayerView()
-		view.backgroundColor = .black
+		view.backgroundColor = .clear
 		view.configure(url: url)
 		view.setPlaying(isPlaying)
 		return view
@@ -466,6 +466,9 @@ final class VideoShapes: ObservableObject {
 		UserDefaults.standard.set(ratios, forKey: Self._key)
 	}
 
+	/// A tall (portrait) video is shown like a picture: the normal card size, filled (edges may be cut).
+	func isTall(_ url: URL) -> Bool { (ratios[url.absoluteString] ?? (4.0 / 3.0)) < 0.95 }
+
 	/// Height that shows the whole video at this width (very tall ones are limited, never cut).
 	func height(_ url: URL, width: CGFloat) -> CGFloat {
 		let ratio = CGFloat(ratios[url.absoluteString] ?? (4.0 / 3.0))
@@ -493,6 +496,7 @@ struct HomeSlidesSection: View {
 				let box = (text as NSString).boundingRect(with: CGSize(width: width - 36, height: 600), options: .usesLineFragmentOrigin, attributes: [.font: font], context: nil)
 				return ceil(box.height) + 9
 			}
+			if _shapes.isTall(url) { return 500 }
 			let app: CGFloat = slide.app == nil ? 0 : 44
 			return _shapes.height(url, width: width) + app + height(slide.title, .title2) + height(slide.subtitle, .subheadline) + 32
 		}.max() ?? 500
@@ -598,6 +602,11 @@ private struct HomeSlideCard: View {
 
 	private var _isVideo: Bool { slide.media_type == "video" }
 
+	private var _isWideVideo: Bool {
+		guard _isVideo, let url = _mediaURL else { return false }
+		return !_shapes.isTall(url)
+	}
+
 	private var _mediaURL: URL? {
 		guard let raw = slide.media_url else { return nil }
 		return URL(string: raw)
@@ -605,13 +614,12 @@ private struct HomeSlideCard: View {
 
 	var body: some View {
 		Group {
-			if _isVideo, let url = _mediaURL {
+			if _isVideo, let url = _mediaURL, !_shapes.isTall(url) {
 				VStack(spacing: 0) {
 					LoopingVideoView(url: url, isPlaying: isActive)
 						.frame(height: _shapes.height(url, width: UIScreen.main.bounds.width - 32))
 					_texts
 				}
-				.background(Color(white: 0.11))
 			} else {
 				Color.black
 					.overlay { _media }
@@ -702,8 +710,8 @@ private struct HomeSlideCard: View {
 		.padding(.leading, 18)
 		.padding(.trailing, 18)
 		.padding(.bottom, 18)
-		.padding(.top, _isVideo ? 14 : 110)
-		.background(alignment: .bottom) { if !_isVideo { _fog } }
+		.padding(.top, _isWideVideo ? 14 : 110)
+		.background(alignment: .bottom) { if !_isWideVideo { _fog } }
 	}
 }
 
@@ -1109,14 +1117,13 @@ private struct HomeBundleCard: View {
 
 	var body: some View {
 		Group {
-			if card.media_type == "video", let url = _mediaURL {
+			if card.media_type == "video", let url = _mediaURL, !_shapes.isTall(url) {
 				VStack(spacing: 0) {
 					LoopingVideoView(url: url, isPlaying: _visible)
 						.frame(height: _shapes.height(url, width: _cardWidth))
 					_texts
 					_appsStrip
 				}
-				.background(Color(white: 0.11))
 			} else {
 				Color.black
 					.overlay { _media }
@@ -1392,28 +1399,15 @@ struct TabBannersSection: View {
 	let sourceURL: URL?
 
 	@State private var _page = 0
-	@ObservedObject private var _shapes = VideoShapes.shared
-
 	private static let _cardHeight: CGFloat = 300
 
-	/// taller when a wide video has to be shown whole above the app row
-	private var _height: CGFloat {
-		let width = UIScreen.main.bounds.width - 32
-		return banners.map { banner -> CGFloat in
-			guard banner.media_type == "video", let raw = banner.media_url, let url = URL(string: raw) else { return Self._cardHeight }
-			return _shapes.height(url, width: width) + (banner.app == nil ? 0 : 78)
-		}.max() ?? Self._cardHeight
-	}
+	/// pictures and videos share one size (no gaps between the chips, banner and list)
+	private var _height: CGFloat { Self._cardHeight }
 	/// room for the small label + a one-line title (it was 84: too much empty space above the card)
 	private static let _textsHeight: CGFloat = 56
 
 	private var _hasTexts: Bool {
 		banners.contains { !($0.label ?? "").isEmpty || !($0.title ?? "").isEmpty }
-	}
-
-	private func _cardHeight(_ banner: TabBanner) -> CGFloat {
-		guard banner.media_type == "video", let raw = banner.media_url, let url = URL(string: raw) else { return Self._cardHeight }
-		return _shapes.height(url, width: UIScreen.main.bounds.width - 32) + (banner.app == nil ? 0 : 78)
 	}
 
 	var body: some View {
@@ -1428,7 +1422,7 @@ struct TabBannersSection: View {
 						sourceURL: sourceURL,
 						isActive: position == _page,
 						reserveTexts: _hasTexts,
-						cardHeight: _cardHeight(banner)
+						cardHeight: Self._cardHeight
 					)
 					.tag(position)
 				}
@@ -1517,17 +1511,15 @@ private struct TabBannerCard: View {
 				}
 			}
 			.overlay(alignment: .bottom) {
-				if resolved != nil, banner.media_type != "video" {
+				if resolved != nil {
 					BannerFog().frame(height: 130)
 				}
 			}
-			.frame(height: banner.media_type == "video" && resolved != nil ? cardHeight - 78 : cardHeight)
+			.frame(height: cardHeight)
 	}
 
 	private var _card: some View {
 		ZStack(alignment: .bottom) {
-			// under a video there is a plain strip for the app row, nothing covers the picture
-			if banner.media_type == "video" { Color(white: 0.11) }
 			if let resolved {
 				NavigationLink {
 					SourceAppsDetailView(sourceURL: sourceURL, source: repo, app: resolved)

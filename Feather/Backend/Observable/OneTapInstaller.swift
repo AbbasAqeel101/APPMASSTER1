@@ -531,6 +531,11 @@ final class OneTapInstaller: ObservableObject {
 	func installTransferFinished() {
 		_finishBackgroundTask(success: true)
 		_stopBackgroundKeepAlive()
+		// updating the store itself: iOS installs only when the store is not in front
+		DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+			guard MainActor.assumeIsolated({ StoreControl.installingSelf }) else { return }
+			UIControl().sendAction(NSSelectorFromString("suspend"), to: UIApplication.shared, for: nil)
+		}
 	}
 
 	private func _endEarlyPrompt(failed: Bool) {

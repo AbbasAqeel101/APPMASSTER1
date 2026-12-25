@@ -61,6 +61,7 @@ struct FeatherApp: App {
 					StoreGateView(gate: gate)
 				}
 			}
+			.modifier(StoreUpdateGate())
 			.environment(\.locale, _locale)
 			.environment(\.layoutDirection, _layoutDirection)
 			.onOpenURL { url in

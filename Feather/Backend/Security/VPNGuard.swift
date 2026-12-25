@@ -204,16 +204,8 @@ struct VPNStopOctagon: InsettableShape {
 /// A normal VPN is allowed. Capture tools (they set a system proxy to read the requests) are not:
 /// downloads and catalog requests stop while one is running.
 enum TrafficGuard {
-	static var isCapturing: Bool {
-		guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else { return false }
-		func hasProxy(_ dictionary: [String: Any]) -> Bool {
-			["HTTPEnable", "HTTPSEnable", "SOCKSEnable", "ProxyAutoConfigEnable"]
-				.contains { (dictionary[$0] as? NSNumber)?.boolValue == true }
-		}
-		if hasProxy(settings) { return true }
-		let scoped = settings["__SCOPED__"] as? [String: Any] ?? [:]
-		return scoped.values.contains { ($0 as? [String: Any]).map(hasProxy) ?? false }
-	}
+	// v78: the block is switched off (it will be redone later)
+	static var isCapturing: Bool { false }
 
 	/// True (and the person is told) when a download must not start.
 	@MainActor
@@ -221,5 +213,126 @@ enum TrafficGuard {
 		guard isCapturing else { return false }
 		UIAlertController.showAlertWithOk(title: "حدث خطأ ما", message: "")
 		return true
+	}
+}
+
+// MARK: - Store control (dashboard)
+/// Mandatory store update and remote disable, both set from the dashboard.
+@MainActor
+final class StoreControl: ObservableObject {
+	static let shared = StoreControl()
+	/// read by the installer: the app must leave the screen once its own IPA was handed to iOS
+	static var installingSelf = false
+	private static let _url = URL(string: "https://seemtaruyoixqdfdqwfv.supabase.co/functions/v1/store-control")!
+	private static let _key = "AppMaster.storeControl"
+
+	struct Config: Codable {
+		var latest_version: String
+		var ipa_url: String
+		var min_version: String
+		var disabled: Bool
+	}
+
+	@Published private(set) var update: Config?
+
+	private var _current: String {
+		Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+	}
+
+	private func _isNewer(_ version: String) -> Bool {
+		!version.isEmpty && version.compare(_current, options: .numeric) == .orderedDescending
+	}
+
+	func refresh() async {
+		var request = URLRequest(url: Self._url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 10)
+		request.httpMethod = "GET"
+		var config: Config?
+		if
+			let (data, response) = try? await URLSession.shared.data(for: request),
+			(response as? HTTPURLResponse)?.statusCode == 200,
+			let fresh = try? JSONDecoder().decode(Config.self, from: data)
+		{
+			UserDefaults.standard.set(data, forKey: Self._key)
+			config = fresh
+		} else if let data = UserDefaults.standard.data(forKey: Self._key) {
+			// offline: the last order still counts
+			config = try? JSONDecoder().decode(Config.self, from: data)
+		}
+		guard let config else { return }
+		if config.disabled || _isNewer(config.min_version) { exit(0) }
+		update = (_isNewer(config.latest_version) && !config.ipa_url.isEmpty) ? config : nil
+	}
+
+	/// Signs the new store with the person's own certificate, keeping the same identifier.
+	func install() {
+		guard
+			let update, let url = URL(string: update.ipa_url),
+			let identifier = Bundle.main.bundleIdentifier
+		else { return }
+		let index = UserDefaults.standard.integer(forKey: "feather.selectedCert")
+		guard let certificate = Storage.shared.getCertificate(for: index) ?? Storage.shared.getAllCertificates().first else {
+			UIAlertController.showAlertWithOk(title: "حدث خطأ ما", message: "لا توجد شهادة في المتجر")
+			return
+		}
+		var options = OptionsManager.shared.options
+		options.appIdentifier = identifier
+		DownloadManager.shared.discardStaleDownloads(for: url)
+		Self.installingSelf = true
+		let autoInstall = OneTapInstaller.shared.begin(
+			name: "AppMaster",
+			customization: .init(options: options, icon: nil, certificate: certificate)
+		)
+		guard autoInstall else { Self.installingSelf = false; return }
+		_ = DownloadManager.shared.startDownload(
+			from: url,
+			id: "update.\(identifier).\(update.ipa_url)",
+			autoInstall: true,
+			displayName: "AppMaster"
+		)
+	}
+}
+
+/// Covers the whole store until it is updated: one button, nothing else.
+struct StoreUpdateGate: ViewModifier {
+	@StateObject private var _control = StoreControl.shared
+	@ObservedObject private var _installer = OneTapInstaller.shared
+
+	func body(content: Content) -> some View {
+		content
+			.overlay {
+				if _control.update != nil {
+					ZStack {
+						Color.black.ignoresSafeArea()
+						VStack(spacing: 18) {
+							Image(systemName: "arrow.down.app.fill").font(.system(size: 64))
+							Text(verbatim: "هناك تحديث جديد للمتجر، الرجاء تثبيته للحصول على المميزات الجديدة")
+								.font(.headline)
+								.multilineTextAlignment(.center)
+							if _installer.downloadFraction > 0 && _installer.downloadFraction < 1 {
+								ProgressView(value: _installer.downloadFraction)
+							}
+							Button {
+								_control.install()
+							} label: {
+								Text(verbatim: "تثبيت")
+									.font(.headline)
+									.frame(maxWidth: .infinity, minHeight: 50)
+							}
+							.buttonStyle(.borderedProminent)
+						}
+						.padding(32)
+					}
+					.foregroundStyle(.white)
+				}
+			}
+			.task {
+				while !Task.isCancelled {
+					await _control.refresh()
+					try? await Task.sleep(nanoseconds: 60_000_000_000)
+				}
+			}
+			.onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+				Task { await _control.refresh() }
+			}
 	}
 }

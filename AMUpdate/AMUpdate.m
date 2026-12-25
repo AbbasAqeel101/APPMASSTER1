@@ -157,41 +157,28 @@ static UIButton *AMUButton(NSString *title, UIColor *background, UIColor *foregr
 	return button;
 }
 
-/// iOS does not say which button was pressed on its install prompt, so the app never leaves by
-/// itself: a second small question decides. "Close" keeps the app exactly as it is.
-static void AMUAskAfterPrompt(void) {
-	NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-	__block id resign = nil;
-	__block id active = nil;
-	resign = [center addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
-		[center removeObserver:resign];
-		active = [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
-			[center removeObserver:active];
-			UIWindowScene *scene = nil;
-			for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
-				if ([candidate isKindOfClass:[UIWindowScene class]]) { scene = (UIWindowScene *)candidate; break; }
-			}
-			__block UIWindow *window = scene ? [[UIWindow alloc] initWithWindowScene:scene] : [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-			window.windowLevel = UIWindowLevelAlert + 2000;
-			window.rootViewController = [[UIViewController alloc] init];
-			[window makeKeyAndVisible];
+static void AMUGet(NSURL *url, NSDictionary<NSString *, NSString *> *headers, void (^done)(id json));
 
-			UIAlertController *alert = [UIAlertController
-				alertControllerWithTitle:AMUT(@"إكمال التحديث", @"Finish the update")
-				message:AMUT(@"إذا ضغطت «تثبيت» اختر «إكمال التحديث» حتى يبدأ التثبيت.", @"If you tapped Install, choose Finish to start installing.")
-				preferredStyle:UIAlertControllerStyleAlert];
-			[alert addAction:[UIAlertAction actionWithTitle:AMUT(@"إغلاق", @"Close") style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
-				window.hidden = YES;
-				window = nil;
-			}]];
-			[alert addAction:[UIAlertAction actionWithTitle:AMUT(@"إكمال التحديث", @"Finish") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-				window.hidden = YES;
-				window = nil;
-				UIControl *control = [[UIControl alloc] init];
-				[control sendAction:NSSelectorFromString(@"suspend") to:[UIApplication sharedApplication] forEvent:nil];
-			}]];
-			[window.rootViewController presentViewController:alert animated:YES completion:nil];
-		}];
+/// The app leaves ONLY when the server says iOS started downloading the new version, which happens
+/// only after "Install". On "Cancel" nothing is downloaded: the app stays and the buttons come back.
+static void AMUWaitForInstall(NSString *job, void (^cancelled)(void)) {
+	NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@?id=%@",
+		[AMU_UPDATE stringByReplacingOccurrencesOfString:@"/update" withString:@"/taken"], job]];
+	__block BOOL promptShown = NO, told = NO;
+	__block NSInteger quiet = 0, total = 0;
+	[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
+		BOOL active = [UIApplication sharedApplication].applicationState == UIApplicationStateActive;
+		if (!active) promptShown = YES;
+		quiet = (promptShown && active) ? quiet + 1 : 0;
+		// 6 s after the prompt closed with no download = Cancel (or no prompt at all after 30 s)
+		if (!told && (quiet == 12 || (!promptShown && total == 60))) { told = YES; if (cancelled) cancelled(); }
+		if (++total > 240) { [timer invalidate]; return; }
+		AMUGet(url, @{}, ^(id json) {
+			if (!timer.valid || ![json isKindOfClass:[NSDictionary class]] || ![((NSDictionary *)json)[@"taken"] boolValue]) return;
+			[timer invalidate];
+			UIControl *control = [[UIControl alloc] init];
+			[control sendAction:NSSelectorFromString(@"suspend") to:[UIApplication sharedApplication] forEvent:nil];
+		});
 	}];
 }
 
@@ -428,18 +415,9 @@ static void AMUAskAfterPrompt(void) {
 }
 
 - (void)updateFromServer {
-	// one line only, then the window closes and the app stays usable while the update is prepared
-	for (UIView *view in _installingBox.arrangedSubviews) view.hidden = (view != _hintLabel);
-	_hintLabel.text = AMUT(@"ستظهر نافذة التثبيت في الأعلى، اضغط على «تثبيت»",
-	                       @"The install window will appear at the top, tap \"Install\"");
-	_hintLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
-	_hintLabel.textColor = [UIColor whiteColor];
-	if (!self.force) {
-		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-			if (self->_installing && self.onHide) self.onHide();
-		});
-	}
-
+	// the spinner keeps turning until the iOS prompt appears
+	_hintLabel.text = AMUT(@"جارٍ تجهيز التحديث، ستظهر نافذة التثبيت…",
+	                       @"Preparing the update, the install window will appear…");
 	NSDictionary *info = [NSBundle mainBundle].infoDictionary;
 	NSString *display = AMUString(info[@"CFBundleDisplayName"]);
 	if (!display.length) display = AMUString(info[@"CFBundleName"]);
@@ -469,12 +447,11 @@ static void AMUAskAfterPrompt(void) {
 				[strongSelf serverFailed];
 				return;
 			}
-			AMUAskAfterPrompt();
 			[[UIApplication sharedApplication] openURL:[NSURL URLWithString:link] options:@{} completionHandler:^(BOOL success) {
 				if (!success) { [strongSelf serverFailed]; return; }
-				dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-					[strongSelf setInstalling:NO];
-				});
+				NSString *job = AMUString(((NSDictionary *)json)[@"job"]);
+				if (job.length) AMUWaitForInstall(job, ^{ [strongSelf setInstalling:NO]; });
+				else [strongSelf setInstalling:NO];
 			}];
 		});
 	}] resume];
