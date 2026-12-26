@@ -35,7 +35,7 @@ final class LiveCatalog: @unchecked Sendable {
 			while !Task.isCancelled {
 				await self?.poll()
 				await self?._refreshPages()
-				try? await Task.sleep(nanoseconds: 30_000_000_000)
+				try? await Task.sleep(nanoseconds: 15_000_000_000)
 			}
 		}
 	}
@@ -66,8 +66,8 @@ final class LiveCatalog: @unchecked Sendable {
 	private func _refreshPages() async {
 		guard UIApplication.shared.applicationState == .active else { return }
 		_ticks += 1
-		await AppNotificationCenter.shared.refresh()
-		if _ticks % 2 == 1 {
+		if _ticks % 2 == 1 { await AppNotificationCenter.shared.refresh() }
+		if _ticks % 4 == 1 {
 			await HomeLayoutStore.shared.refresh()
 			await TabBannersStore.shared.refresh()
 		}
@@ -90,7 +90,12 @@ final class LiveCatalog: @unchecked Sendable {
 		guard force || stale || previous != stamp else { return }
 		_lastForced = Date()
 
+		await _reload()
+	}
+
+	private func _reload() async {
 		await MainActor.run {
+			guard UIApplication.shared.applicationState == .active else { return }
 			Task { await SourcesViewModel.shared.silentRefresh(Storage.shared.getSources()) }
 		}
 	}

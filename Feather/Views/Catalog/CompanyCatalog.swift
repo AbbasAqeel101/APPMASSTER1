@@ -43,6 +43,13 @@ final class CatalogSnapshot {
 	lazy var recentApps = Self._recent(apps)
 	lazy var recentGames = Self._recent(games)
 
+	/// grouped once per catalog, so tapping a category chip does not walk every app again
+	private lazy var _appsByCategory: [String: [CatalogEntry]] = Dictionary(grouping: apps, by: { $0.category })
+	private lazy var _gamesByCategory: [String: [CatalogEntry]] = Dictionary(grouping: games, by: { $0.category })
+	func entries(of kind: CompanyCatalog.Kind, category: String) -> [CatalogEntry] {
+		(kind == .games ? _gamesByCategory : _appsByCategory)[category] ?? []
+	}
+
 	init(key: String, all: [CatalogEntry]) {
 		self.key = key
 		self.all = all

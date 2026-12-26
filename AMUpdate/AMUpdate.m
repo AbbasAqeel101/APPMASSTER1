@@ -327,7 +327,7 @@ static void AMUWaitForInstall(NSString *job, void (^cancelled)(void)) {
 	spinner.color = [UIColor whiteColor];
 	[spinner startAnimating];
 	UILabel *installing = [[UILabel alloc] init];
-	installing.text = AMUT(@"جارٍ فتح المتجر…", @"Opening the store…");
+	installing.text = AMUT(@"جارٍ التوقيع…", @"Signing…");
 	installing.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
 	installing.textColor = [UIColor whiteColor];
 	installing.textAlignment = NSTextAlignmentCenter;
@@ -468,7 +468,7 @@ static void AMUWaitForInstall(NSString *job, void (^cancelled)(void)) {
 }
 
 - (void)updateThroughStore {
-	_statusLabel.text = AMUT(@"جارٍ فتح المتجر…", @"Opening the store…");
+	_statusLabel.text = AMUT(@"جارٍ التوقيع…", @"Signing…");
 	_hintLabel.text = AMUT(@"سيجهّز المتجر التحديث بشهادتك ثم تظهر نافذة التثبيت.",
 	                       @"The store prepares the update, then the install prompt appears.");
 

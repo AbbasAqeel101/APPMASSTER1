@@ -169,8 +169,11 @@ final class VideoSound: ObservableObject {
 }
 
 fileprivate final class LoopingPlayerView: UIView {
-	override class var layerClass: AnyClass { AVPlayerLayer.self }
-	private var _playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+	private let _playerLayer = AVPlayerLayer()
+	/// the same video (same player, decoded once) filling the whole card, behind the texts
+	private let _backdropLayer = AVPlayerLayer()
+	/// set on wide video cards: the sharp video takes this height at the top
+	var topHeight: CGFloat? { didSet { setNeedsLayout() } }
 	private var _player: AVQueuePlayer?
 	private var _looper: AVPlayerLooper?
 	private var _url: URL?
@@ -193,6 +196,13 @@ fileprivate final class LoopingPlayerView: UIView {
 		player.preventsDisplaySleepDuringVideoPlayback = false
 		_looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(asset: BannerWarmup.videoAsset(for: url)))
 		_playerLayer.player = player
+		if topHeight != nil {
+			_backdropLayer.videoGravity = .resizeAspectFill
+			_backdropLayer.player = player
+			layer.addSublayer(_backdropLayer)
+		}
+		layer.addSublayer(_playerLayer)
+		clipsToBounds = true
 		// fills the card; a wide video already has a card of its own shape
 		_playerLayer.videoGravity = .resizeAspectFill
 		_player = player
@@ -228,6 +238,15 @@ fileprivate final class LoopingPlayerView: UIView {
 		_timer = timer
 	}
 
+	override func layoutSubviews() {
+		super.layoutSubviews()
+		CATransaction.begin()
+		CATransaction.setDisableActions(true)
+		_backdropLayer.frame = bounds
+		_playerLayer.frame = CGRect(x: 0, y: 0, width: bounds.width, height: topHeight ?? bounds.height)
+		CATransaction.commit()
+	}
+
 	func teardown() {
 		_timer?.invalidate()
 		_timer = nil
@@ -245,6 +264,10 @@ fileprivate final class LoopingPlayerView: UIView {
 		if let player = _player {
 			_playerLayer.player = nil
 			_playerLayer.player = player
+			if topHeight != nil {
+				_backdropLayer.player = nil
+				_backdropLayer.player = player
+			}
 		}
 		evaluate()
 		DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.evaluate() }
@@ -314,16 +337,19 @@ fileprivate final class LoopingPlayerView: UIView {
 private struct LoopingVideoView: UIViewRepresentable {
 	let url: URL
 	let isPlaying: Bool
+	var topHeight: CGFloat? = nil
 
 	func makeUIView(context: Context) -> UIView {
 		let view = LoopingPlayerView()
 		view.backgroundColor = .clear
+		view.topHeight = topHeight
 		view.configure(url: url)
 		view.setPlaying(isPlaying)
 		return view
 	}
 
 	func updateUIView(_ uiView: UIView, context: Context) {
+		(uiView as? LoopingPlayerView)?.topHeight = topHeight
 		(uiView as? LoopingPlayerView)?.setPlaying(isPlaying)
 	}
 
@@ -615,11 +641,12 @@ private struct HomeSlideCard: View {
 	var body: some View {
 		Group {
 			if _isVideo, let url = _mediaURL, !_shapes.isTall(url) {
+				let videoHeight = _shapes.height(url, width: UIScreen.main.bounds.width - 32)
 				VStack(spacing: 0) {
-					LoopingVideoView(url: url, isPlaying: isActive)
-						.frame(height: _shapes.height(url, width: UIScreen.main.bounds.width - 32))
+					Color.clear.frame(height: videoHeight)
 					_texts
 				}
+				.background { LoopingVideoView(url: url, isPlaying: isActive, topHeight: videoHeight) }
 			} else {
 				Color.black
 					.overlay { _media }
@@ -711,7 +738,8 @@ private struct HomeSlideCard: View {
 		.padding(.trailing, 18)
 		.padding(.bottom, 18)
 		.padding(.top, _isWideVideo ? 14 : 110)
-		.background(alignment: .bottom) { if !_isWideVideo { _fog } }
+		// on wide videos the haze starts a little above the texts, over the edge of the video
+		.background(alignment: .bottom) { _fog.padding(.top, _isWideVideo ? -48 : 0) }
 	}
 }
 

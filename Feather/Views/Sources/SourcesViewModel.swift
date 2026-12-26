@@ -29,11 +29,20 @@ enum HeroImages {
 	private static let _lock = NSLock()
 	private static var _queued = Set<URL>()
 
+	private static func _date(_ app: ASRepository.App) -> Date {
+		if let updated = app.realUpdateDate { return updated }
+		return app.addedAt?.date ?? Date.distantPast
+	}
+
 	static func prefetch(_ repositories: [ASRepository]) {
 		var fresh: [URL] = []
 		_lock.lock()
+		// only the newest apps: fetching every background at once made the store heavy
 		for repo in repositories {
-			for app in repo.apps {
+			let newest = repo.apps.filter { $0.heroURL != nil }
+				.sorted { _date($0) > _date($1) }
+				.prefix(60)
+			for app in newest {
 				if let url = app.heroURL, _queued.insert(url).inserted { fresh.append(url) }
 			}
 		}
@@ -141,7 +150,7 @@ final class SourcesViewModel: ObservableObject {
 
 	/// Downloads one source (up to 4 tries, so one slow/hung connection never leaves the store
 	/// on a black screen); the raw answer is kept on disk when it is a valid repository.
-	private static func _download(_ url: URL, cacheKey: URL, attempts: Int = 3) async -> ASRepository? {
+	private static func _download(_ url: URL, cacheKey: URL, attempts: Int = 3, skipUnchanged: Bool = false) async -> ASRepository? {
 		for attempt in 0..<attempts {
 			if Task.isCancelled || TrafficGuard.isCapturing { return nil }
 			// AppMaster v62: the store feed comes from Cloudflare first; any failure falls back to Supabase
@@ -149,10 +158,13 @@ final class SourcesViewModel: ObservableObject {
 			var request = URLRequest(url: mirror ?? url)
 			request.timeoutInterval = mirror == nil ? 35 : 12
 			if let (data, response) = try? await _session.data(for: request),
-			   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
-			   let repo = try? JSONDecoder().decode(ASRepository.self, from: data) {
-				_writeCache(data, for: cacheKey)
-				return repo
+			   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true {
+				// same bytes as the copy already on screen: no decoding, no redraw
+				if skipUnchanged, let file = _cacheFile(for: cacheKey), (try? Data(contentsOf: file)) == data { return nil }
+				if let repo = try? JSONDecoder().decode(ASRepository.self, from: data) {
+					_writeCache(data, for: cacheKey)
+					return repo
+				}
 			}
 			if attempt < attempts - 1 {
 				try? await Task.sleep(nanoseconds: UInt64(attempt + 1) * 1_000_000_000)
@@ -244,7 +256,7 @@ final class SourcesViewModel: ObservableObject {
 				url = components.url ?? url
 			}
 			let cacheKey = source.sourceURL ?? url
-			let fetched = await Self._download(url, cacheKey: cacheKey)
+			let fetched = await Self._download(url, cacheKey: cacheKey, skipUnchanged: sources[source] != nil)
 			if let fetched {
 				sources[source] = fetched
 			}

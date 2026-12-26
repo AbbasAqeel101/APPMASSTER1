@@ -64,7 +64,12 @@ struct CatalogAppsView: View {
 		let baseCategories = catalog.categories(of: kind)
 		let categories = _prefs.chips(for: kind, base: baseCategories)
 		let selected = _validSelection(categories)
-		let visible = _visible(from: entries, selected: selected)
+		let visible: [CatalogEntry]
+		if let selected, !selected.hasPrefix("user:") {
+			visible = catalog.entries(of: kind, category: selected)
+		} else {
+			visible = _visible(from: entries, selected: selected)
+		}
 
 		NBNavigationView(_title, displayMode: .inline) {
 				ScrollView {
