@@ -50,6 +50,14 @@ struct CatalogAppsView: View {
 		return entries.filter { $0.category == selected }
 	}
 
+	/// A dashboard category comes ready grouped; "All" and the person's own lists are filtered.
+	private func _list(_ catalog: CatalogSnapshot, entries: [CatalogEntry], selected: String?) -> [CatalogEntry] {
+		if let selected, !selected.hasPrefix("user:") {
+			return catalog.entries(of: kind, category: selected)
+		}
+		return _visible(from: entries, selected: selected)
+	}
+
 	/// A chip the person just hid/removed must not stay selected.
 	private func _validSelection(_ categories: [CategoryChip]) -> String? {
 		guard let selected = _selectedCategory else { return nil }
@@ -64,12 +72,7 @@ struct CatalogAppsView: View {
 		let baseCategories = catalog.categories(of: kind)
 		let categories = _prefs.chips(for: kind, base: baseCategories)
 		let selected = _validSelection(categories)
-		let visible: [CatalogEntry]
-		if let selected, !selected.hasPrefix("user:") {
-			visible = catalog.entries(of: kind, category: selected)
-		} else {
-			visible = _visible(from: entries, selected: selected)
-		}
+		let visible = _list(catalog, entries: entries, selected: selected)
 
 		NBNavigationView(_title, displayMode: .inline) {
 				ScrollView {
